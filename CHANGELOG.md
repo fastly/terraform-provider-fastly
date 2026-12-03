@@ -7,6 +7,7 @@
 ### BUG FIXES:
 
 ### Dependencies
+- build(deps): `github.com/fastly/go-fastly/v19` from 19.3.1 to 19.4.0 ([#1491](https://github.com/fastly/terraform-provider-fastly/pull/1491))
 
 ## 10.4.0 (November 24, 2026)
 

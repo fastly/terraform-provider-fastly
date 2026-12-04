@@ -252,7 +252,7 @@ func (h *BackendServiceAttributeHandler) GetSchema() *schema.Schema {
 			Type:             schema.TypeString,
 			Optional:         true,
 			Default:          "default",
-			Description:      "Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `default`; `default` follows the platform default (currently disabled). Default `default`",
+			Description:      "Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `default`. `default` follows the platform default. Default `default`",
 			ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"true", "false", "default"}, false)),
 		}
 	} else {

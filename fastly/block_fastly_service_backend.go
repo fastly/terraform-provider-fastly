@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -246,6 +247,14 @@ func (h *BackendServiceAttributeHandler) GetSchema() *schema.Schema {
 			Default:     "",
 			Description: "If the backend is using IAM authentication and the IAM system policy requires a matching external identifier, it should match this value. Your Fastly customer ID will be used if this attribute is not set.",
 		}
+		// TypeString so the API's null can be represented alongside true/false.
+		blockAttributes["ssl_enable_pq_kex"] = &schema.Schema{
+			Type:             schema.TypeString,
+			Optional:         true,
+			Default:          "default",
+			Description:      "Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `default`. `default` follows the platform default. Default `default`",
+			ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"true", "false", "default"}, false)),
+		}
 	} else {
 		blockAttributes["prefer_ipv6"] = &schema.Schema{
 			Type:        schema.TypeBool,
@@ -411,6 +420,7 @@ func (h *BackendServiceAttributeHandler) buildCreateBackendInput(service string,
 		opts.IAMProduct = new(resource["iam_product"].(string))
 		opts.IAMRole = new(resource["iam_role"].(string))
 		opts.IAMExternalID = new(resource["iam_external_id"].(string))
+		opts.SSLEnablePQKEX = expandNullableBool(resource["ssl_enable_pq_kex"].(string))
 	}
 	return opts
 }
@@ -521,6 +531,9 @@ func (h *BackendServiceAttributeHandler) buildUpdateBackendInput(serviceID strin
 		}
 		if v, ok := modified["iam_external_id"]; ok {
 			opts.IAMExternalID = new(v.(string))
+		}
+		if v, ok := modified["ssl_enable_pq_kex"]; ok {
+			opts.SSLEnablePQKEX = gofastly.ToNullable(expandNullableBool(v.(string)))
 		}
 	}
 
@@ -638,9 +651,31 @@ func flattenBackend(remoteState []*gofastly.Backend, sa ServiceMetadata) []map[s
 			if resource.IAMExternalID != nil {
 				data["iam_external_id"] = *resource.IAMExternalID
 			}
+			data["ssl_enable_pq_kex"] = flattenNullableBool(resource.SSLEnablePQKEX)
 		}
 
 		result = append(result, data)
 	}
 	return result
+}
+
+// expandNullableBool converts a "true"/"false"/"default" string to a *bool,
+// where "default" is nil (null).
+func expandNullableBool(v string) *bool {
+	switch v {
+	case "true":
+		return new(true)
+	case "false":
+		return new(false)
+	}
+	// "default" is null; the schema rejects any other value.
+	return nil
+}
+
+// flattenNullableBool is the inverse of expandNullableBool.
+func flattenNullableBool(v *bool) string {
+	if v == nil {
+		return "default"
+	}
+	return strconv.FormatBool(*v)
 }

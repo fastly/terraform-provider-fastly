@@ -4,7 +4,7 @@
 
 ### ENHANCEMENTS:
 
-- feat(backend): add support for `ssl_enable_pq_kex` on VCL service backends
+- feat(backend): add support for `ssl_enable_pq_kex` to control post-quantum key exchange for TLS 1.3 connections on VCL service backends
 
 ### BUG FIXES:
 

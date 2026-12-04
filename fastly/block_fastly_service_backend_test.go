@@ -165,7 +165,7 @@ func TestResourceFastlyFlattenBackend(t *testing.T) {
 					"iam_product":           "aws-s3",
 					"iam_role":              "tester",
 					"iam_external_id":       "aws-external-id",
-					"ssl_enable_pq_kex":     "null",
+					"ssl_enable_pq_kex":     "default",
 				},
 			},
 		},
@@ -379,7 +379,7 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		UseSSL:              new(false),
 	}
 	// This validates that max_lifetime/max_use can be reset to 0 (unlimited)
-	// and that ssl_enable_pq_kex can be updated to null.
+	// and that ssl_enable_pq_kex can be updated to "default" (null).
 	b1Reset := gofastly.Backend{
 		SSLEnablePQKEX: nil,
 		Address:        new(backendAddress),
@@ -431,7 +431,7 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		Weight:              new(100),
 		UseSSL:              new(false),
 	}
-	// Validates ssl_enable_pq_kex can be explicitly set to null on create.
+	// Validates ssl_enable_pq_kex can be explicitly set to "default" (null) on create.
 	b3 := gofastly.Backend{
 		SSLEnablePQKEX: nil,
 		Address:        new(backendAddress),
@@ -580,7 +580,7 @@ resource "fastly_service_vcl" "foo" {
     name              = "%s new with use ssl"
     use_ssl           = true
     ssl_cert_hostname = "httpbin.org"
-    ssl_enable_pq_kex = "null"
+    ssl_enable_pq_kex = "default"
   }
 
   backend {
@@ -611,7 +611,7 @@ resource "fastly_service_vcl" "foo" {
     port              = 443
     max_lifetime      = 0
     max_use           = 0
-    ssl_enable_pq_kex = "null"
+    ssl_enable_pq_kex = "default"
   }
 
   force_destroy = true
@@ -905,7 +905,7 @@ func testAccCheckFastlyServiceVCLBackendAttributes(service *gofastly.ServiceDeta
 }
 
 func TestNullableBool(t *testing.T) {
-	for _, v := range []string{"true", "false", "null"} {
+	for _, v := range []string{"true", "false", "default"} {
 		if got := flattenNullableBool(expandNullableBool(v)); got != v {
 			t.Errorf("round trip of %q: got %q", v, got)
 		}

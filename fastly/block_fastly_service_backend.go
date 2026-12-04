@@ -251,9 +251,9 @@ func (h *BackendServiceAttributeHandler) GetSchema() *schema.Schema {
 		blockAttributes["ssl_enable_pq_kex"] = &schema.Schema{
 			Type:             schema.TypeString,
 			Optional:         true,
-			Default:          "null",
-			Description:      "Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `null`; `null` follows the platform default (currently disabled). Default `null`",
-			ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"true", "false", "null"}, false)),
+			Default:          "default",
+			Description:      "Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `default`; `default` follows the platform default (currently disabled). Default `default`",
+			ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"true", "false", "default"}, false)),
 		}
 	} else {
 		blockAttributes["prefer_ipv6"] = &schema.Schema{
@@ -659,23 +659,23 @@ func flattenBackend(remoteState []*gofastly.Backend, sa ServiceMetadata) []map[s
 	return result
 }
 
-// expandNullableBool converts a "true"/"false"/"null" string to a *bool, where
-// "null" is nil.
+// expandNullableBool converts a "true"/"false"/"default" string to a *bool,
+// where "default" is nil (null).
 func expandNullableBool(v string) *bool {
 	switch v {
 	case "true":
 		return new(true)
 	case "false":
 		return new(false)
-	default:
-		return nil
 	}
+	// "default" is null; the schema rejects any other value.
+	return nil
 }
 
 // flattenNullableBool is the inverse of expandNullableBool.
 func flattenNullableBool(v *bool) string {
 	if v == nil {
-		return "null"
+		return "default"
 	}
 	return strconv.FormatBool(*v)
 }

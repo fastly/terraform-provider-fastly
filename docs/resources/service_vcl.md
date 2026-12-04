@@ -356,7 +356,7 @@ Optional:
 - `ssl_ciphers` (String) Cipher list consisting of one or more cipher strings separated by colons. Commas or spaces are also acceptable separators but colons are normally used.
 - `ssl_client_cert` (String, Sensitive) Client certificate attached to origin. Used when connecting to the backend
 - `ssl_client_key` (String, Sensitive) Client key attached to origin. Used when connecting to the backend
-- `ssl_enable_pq_kex` (String) Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `null`; `null` follows the platform default (currently disabled). Default `null`
+- `ssl_enable_pq_kex` (String) Whether to offer post-quantum key exchange for TLS 1.3 connections to this backend. One of `true`, `false`, or `default`; `default` follows the platform default (currently disabled). Default `default`
 - `ssl_sni_hostname` (String) Configure SNI in the TLS handshake. Does not affect cert validation at all
 - `use_ssl` (Boolean) Whether or not to use SSL to reach the Backend. Default `false`
 - `weight` (Number) The [portion of traffic](https://docs.fastly.com/en/guides/load-balancing-configuration#how-weight-affects-load-balancing) to send to this Backend. Each Backend receives weight / total of the traffic. Default `100`

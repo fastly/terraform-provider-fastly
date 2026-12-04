@@ -1080,3 +1080,90 @@ func testAccCheckFastlyServiceVCLBackendStringFieldsCleared(service *gofastly.Se
 		return nil
 	}
 }
+
+// TestAccFastlyServiceVCLBackend_SSLEnablePQKEXLifecycle validates
+// ssl_enable_pq_kex through create (omitted), updates to true, false, and
+// true, and removal of the attribute, which resets it to null on the API.
+func TestAccFastlyServiceVCLBackend_SSLEnablePQKEXLifecycle(t *testing.T) {
+	var service gofastly.ServiceDetail
+	serviceName := fmt.Sprintf("tf-test-%s", acctest.RandString(10))
+	domainName := fmt.Sprintf("fastly-test.tf-%s.com", acctest.RandString(10))
+	backendName := fmt.Sprintf("backend-tf-%s", acctest.RandString(10))
+	backendAddress := "httpbin.org"
+
+	step := func(value string, wantState string, wantAPI *bool) resource.TestStep {
+		return resource.TestStep{
+			Config: testAccServiceVCLBackendSSLEnablePQKEX(serviceName, domainName, backendAddress, backendName, value),
+			Check: resource.ComposeTestCheckFunc(
+				testAccCheckServiceExists("fastly_service_vcl.foo", &service),
+				resource.TestCheckResourceAttr("fastly_service_vcl.foo", "backend.0.ssl_enable_pq_kex", wantState),
+				testAccCheckFastlyServiceVCLBackendSSLEnablePQKEX(&service, backendName, wantAPI),
+			),
+		}
+	}
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheck(t)
+		},
+		ProviderFactories: testAccProviders,
+		CheckDestroy:      testAccCheckServiceVCLDestroy,
+		Steps: []resource.TestStep{
+			step("", "default", nil),           // create (omitted)
+			step("true", "true", new(true)),    // update to true
+			step("false", "false", new(false)), // update to false
+			step("true", "true", new(true)),    // update to true
+			step("", "default", nil),           // remove attribute: API returns null
+		},
+	})
+}
+
+func testAccServiceVCLBackendSSLEnablePQKEX(serviceName, domainName, backendAddress, backendName, value string) string {
+	attr := ""
+	if value != "" {
+		attr = fmt.Sprintf("\n    ssl_enable_pq_kex = %s", value)
+	}
+	return fmt.Sprintf(`
+resource "fastly_service_vcl" "foo" {
+  name = "%s"
+
+  domain {
+    name    = "%s"
+    comment = "demo"
+  }
+
+  backend {
+    address = "%s"
+    name    = "%s"
+    port    = 443%s
+  }
+
+  force_destroy = true
+}`, serviceName, domainName, backendAddress, backendName, attr)
+}
+
+// testAccCheckFastlyServiceVCLBackendSSLEnablePQKEX checks the
+// ssl_enable_pq_kex value stored on the API, where nil means null.
+func testAccCheckFastlyServiceVCLBackendSSLEnablePQKEX(service *gofastly.ServiceDetail, name string, want *bool) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		conn := testAccProvider.Meta().(*APIClient).conn
+		b, err := conn.GetBackend(context.TODO(), &gofastly.GetBackendInput{
+			ServiceID:      gofastly.ToValue(service.ServiceID),
+			ServiceVersion: gofastly.ToValue(service.ActiveVersion.Number),
+			Name:           name,
+		})
+		if err != nil {
+			return fmt.Errorf("error looking up Backend (%s): %s", name, err)
+		}
+		describe := func(v *bool) string {
+			if v == nil {
+				return "null"
+			}
+			return fmt.Sprint(*v)
+		}
+		if got := describe(b.SSLEnablePQKEX); got != describe(want) {
+			return fmt.Errorf("bad ssl_enable_pq_kex on the API: want %s, got %s", describe(want), got)
+		}
+		return nil
+	}
+}

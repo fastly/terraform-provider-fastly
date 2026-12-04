@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -782,20 +783,7 @@ func TestAccFastlyServiceVCLBackend_IAM(t *testing.T) {
 	backendName := fmt.Sprintf("backend-tf-%s", acctest.RandString(10))
 	backendAddress := "httpbin.org"
 
-	// iam_external_id must be a customer ID, service ID, or <customer_id>-<service_id>.
-	if os.Getenv(resource.EnvTfAcc) == "" {
-		t.Skipf("acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
-	}
-	testAccPreCheck(t)
-	conn, err := gofastly.NewClient(os.Getenv("FASTLY_API_KEY"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	user, err := conn.GetCurrentUser(context.TODO())
-	if err != nil {
-		t.Fatal(err)
-	}
-	externalID := gofastly.ToValue(user.CustomerID)
+	externalID := testAccCustomerID(t)
 
 	// Expected backend with API defaults and IAM configuration
 	backend := gofastly.Backend{
@@ -921,5 +909,174 @@ func TestNullableBool(t *testing.T) {
 		if got := flattenNullableBool(expandNullableBool(v)); got != v {
 			t.Errorf("round trip of %q: got %q", v, got)
 		}
+	}
+}
+
+// testAccCustomerID returns the customer ID for FASTLY_API_KEY, for use as an
+// iam_external_id (which must be a customer ID, service ID, or
+// <customer_id>-<service_id>). It skips the test unless TF_ACC is set.
+func testAccCustomerID(t *testing.T) string {
+	t.Helper()
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+	testAccPreCheck(t)
+	conn, err := gofastly.NewClient(os.Getenv("FASTLY_API_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := conn.GetCurrentUser(context.TODO())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gofastly.ToValue(user.CustomerID)
+}
+
+// TestAccFastlyServiceVCLBackend_ClearStringFields validates that removing
+// optional string attributes from a backend clears them on the API.
+func TestAccFastlyServiceVCLBackend_ClearStringFields(t *testing.T) {
+	var service gofastly.ServiceDetail
+	serviceName := fmt.Sprintf("tf-test-%s", acctest.RandString(10))
+	domainName := fmt.Sprintf("fastly-test.tf-%s.com", acctest.RandString(10))
+	backendName := fmt.Sprintf("backend-tf-%s", acctest.RandString(10))
+	backendAddress := "httpbin.org"
+
+	customerID := testAccCustomerID(t)
+	key, cert, caCert, err := generateKeyAndCertWithCA(backendAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	set := fmt.Sprintf(`
+    override_host     = "origin.example.com"
+    healthcheck       = "tf-healthcheck"
+    shield            = "amsterdam-nl"
+    request_condition = "tf-request-condition"
+    share_key         = "sharedkey"
+    ssl_ca_cert       = %q
+    ssl_client_cert   = %q
+    ssl_client_key    = %q
+    ssl_cert_hostname = "httpbin.org"
+    ssl_sni_hostname  = "httpbin.org"
+    ssl_ciphers       = "ECDHE-RSA-AES128-GCM-SHA256"
+    min_tls_version   = "1.2"
+    max_tls_version   = "1.3"
+    iam_vendor        = "aws"
+    iam_region        = "us-east-1"
+    iam_product       = "aws-s3"
+    iam_role          = "tester"
+    iam_external_id   = %q`, caCert, cert, key, customerID)
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheck(t)
+		},
+		ProviderFactories: testAccProviders,
+		CheckDestroy:      testAccCheckServiceVCLDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccServiceVCLBackendClearStringFields(serviceName, domainName, backendAddress, backendName, set),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckServiceExists("fastly_service_vcl.foo", &service),
+					resource.TestCheckResourceAttr("fastly_service_vcl.foo", "backend.#", "1"),
+				),
+			},
+			{
+				Config: testAccServiceVCLBackendClearStringFields(serviceName, domainName, backendAddress, backendName, ""),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckServiceExists("fastly_service_vcl.foo", &service),
+					testAccCheckFastlyServiceVCLBackendStringFieldsCleared(&service, backendName),
+				),
+			},
+		},
+	})
+}
+
+func testAccServiceVCLBackendClearStringFields(serviceName, domainName, backendAddress, backendName, fields string) string {
+	return fmt.Sprintf(`
+resource "fastly_service_vcl" "foo" {
+  name = "%s"
+
+  domain {
+    name    = "%s"
+    comment = "demo"
+  }
+
+  condition {
+    name      = "tf-request-condition"
+    type      = "REQUEST"
+    priority  = 10
+    statement = "req.url ~ \"^/foo\""
+  }
+
+  healthcheck {
+    name = "tf-healthcheck"
+    host = "%s"
+    path = "/status/200"
+  }
+
+  backend {
+    address = "%s"
+    name    = "%s"
+    port           = 443
+    use_ssl        = true
+    ssl_check_cert = false # so the config stays valid once ssl_cert_hostname is cleared%s
+  }
+
+  force_destroy = true
+}`, serviceName, domainName, backendAddress, backendAddress, backendName, fields)
+}
+
+// testAccCheckFastlyServiceVCLBackendStringFieldsCleared fails, listing each
+// field, if any optional string field on the backend is still set.
+func testAccCheckFastlyServiceVCLBackendStringFieldsCleared(service *gofastly.ServiceDetail, name string) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		conn := testAccProvider.Meta().(*APIClient).conn
+		b, err := conn.GetBackend(context.TODO(), &gofastly.GetBackendInput{
+			ServiceID:      gofastly.ToValue(service.ServiceID),
+			ServiceVersion: gofastly.ToValue(service.ActiveVersion.Number),
+			Name:           name,
+		})
+		if err != nil {
+			return fmt.Errorf("error looking up Backend (%s): %s", name, err)
+		}
+
+		fields := []struct {
+			name  string
+			value *string
+		}{
+			{"override_host", b.OverrideHost},
+			{"healthcheck", b.HealthCheck},
+			{"shield", b.Shield},
+			{"request_condition", b.RequestCondition},
+			{"share_key", b.ShareKey},
+			{"ssl_ca_cert", b.SSLCACert},
+			{"ssl_client_cert", b.SSLClientCert},
+			{"ssl_client_key", b.SSLClientKey},
+			{"ssl_cert_hostname", b.SSLCertHostname},
+			{"ssl_sni_hostname", b.SSLSNIHostname},
+			{"ssl_ciphers", b.SSLCiphers},
+			{"min_tls_version", b.MinTLSVersion},
+			{"max_tls_version", b.MaxTLSVersion},
+			{"iam_vendor", b.IAMVendor},
+			{"iam_region", b.IAMRegion},
+			{"iam_product", b.IAMProduct},
+			{"iam_role", b.IAMRole},
+			{"iam_external_id", b.IAMExternalID},
+		}
+
+		var notCleared []string
+		for _, f := range fields {
+			if v := gofastly.ToValue(f.value); v != "" {
+				if len(v) > 30 {
+					v = v[:30] + "..."
+				}
+				notCleared = append(notCleared, fmt.Sprintf("%s=%q", f.name, v))
+			}
+		}
+		if len(notCleared) > 0 {
+			return fmt.Errorf("backend fields not cleared: %s", strings.Join(notCleared, ", "))
+		}
+		return nil
 	}
 }

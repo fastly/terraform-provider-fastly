@@ -80,7 +80,7 @@ func TestAccFastlyServiceProductEnablement_vcl_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),

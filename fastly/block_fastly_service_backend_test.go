@@ -3,6 +3,7 @@ package fastly
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"testing"
 
@@ -52,6 +53,7 @@ func TestResourceFastlyFlattenBackend(t *testing.T) {
 					MaxTLSVersion:       new(""),
 					MinTLSVersion:       new(""),
 					SSLCiphers:          new("foo:bar:baz"),
+					SSLEnablePQKEX:      new(true),
 					Shield:              new("lga-ny-us"),
 					Weight:              new(100),
 				},
@@ -83,6 +85,7 @@ func TestResourceFastlyFlattenBackend(t *testing.T) {
 					"max_tls_version":       "",
 					"min_tls_version":       "",
 					"ssl_ciphers":           "foo:bar:baz",
+					"ssl_enable_pq_kex":     "true",
 					"share_key":             "sharedkey",
 					"shield":                "lga-ny-us",
 					"weight":                100,
@@ -161,6 +164,7 @@ func TestResourceFastlyFlattenBackend(t *testing.T) {
 					"iam_product":           "aws-s3",
 					"iam_role":              "tester",
 					"iam_external_id":       "aws-external-id",
+					"ssl_enable_pq_kex":     "null",
 				},
 			},
 		},
@@ -336,12 +340,12 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil,
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
@@ -353,6 +357,8 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		Port:        new(443),
 		MaxLifetime: new(60000),
 		MaxUse:      new(20),
+		// Validates ssl_enable_pq_kex can be enabled on update.
+		SSLEnablePQKEX: new(true),
 
 		// NOTE: The following are defaults applied by the API.
 		AutoLoadbalance:     new(false),
@@ -361,21 +367,27 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil,
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
 	}
-	// This validates that max_lifetime/max_use can be reset to 0 (unlimited).
+	// This validates that max_lifetime/max_use can be reset to 0 (unlimited)
+	// and that ssl_enable_pq_kex can be updated to null.
 	b1Reset := gofastly.Backend{
-		Address: new(backendAddress),
-		Name:    new(backendName),
-		Port:    new(443),
+		SSLEnablePQKEX: nil,
+		Address:        new(backendAddress),
+		Name:           new(backendName),
+		Port:           new(443),
+		// The null reset makes this a JSON update, where 0 is stored as 0
+		// rather than null.
+		MaxLifetime: new(0),
+		MaxUse:      new(0),
 
 		// NOTE: The following are defaults applied by the API.
 		AutoLoadbalance:     new(false),
@@ -384,12 +396,12 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil,
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
@@ -398,6 +410,8 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		Address: new(backendAddress),
 		Name:    new(backendName + " new"),
 		Port:    new(443),
+		// Validates ssl_enable_pq_kex can be explicitly disabled on create.
+		SSLEnablePQKEX: new(false),
 
 		// NOTE: The following are defaults applied by the API.
 		AutoLoadbalance:     new(false),
@@ -406,19 +420,21 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil, // JSON create sends "" as null
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil, // JSON create sends "" as null
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
 	}
+	// Validates ssl_enable_pq_kex can be explicitly set to null on create.
 	b3 := gofastly.Backend{
-		Address: new(backendAddress),
-		Name:    new(backendName + " new with use ssl"),
+		SSLEnablePQKEX: nil,
+		Address:        new(backendAddress),
+		Name:           new(backendName + " new with use ssl"),
 		// NOTE: We don't set the port attribute in the Terraform configuration, and
 		// so the Terraform provider defaults to setting that to port 80. This test
 		// validates that the Fastly API currently accepts port 80 (although the
@@ -435,12 +451,12 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil,
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 	}
@@ -449,6 +465,8 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		Name:       new(backendName + " ipv6"),
 		Port:       new(443),
 		PreferIPv6: new(true),
+		// Validates ssl_enable_pq_kex can be enabled on create.
+		SSLEnablePQKEX: new(true),
 
 		// NOTE: The following are defaults applied by the API.
 		AutoLoadbalance:     new(false),
@@ -457,11 +475,11 @@ func TestAccFastlyServiceVCLBackend_basic(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil, // JSON create sends "" as null
 		Hostname:            new(backendAddress),
 		MaxConn:             new(200),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil, // JSON create sends "" as null
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
@@ -541,17 +559,19 @@ resource "fastly_service_vcl" "foo" {
   }
 
   backend {
-    address      = "%s"
-    name         = "%s"
-    port         = 443
-    max_lifetime = 60000
-    max_use      = 20
+    address           = "%s"
+    name              = "%s"
+    port              = 443
+    max_lifetime      = 60000
+    max_use           = 20
+    ssl_enable_pq_kex = true
   }
 
   backend {
-    address = "%s"
-    name    = "%s new"
-    port    = 443
+    address           = "%s"
+    name              = "%s new"
+    port              = 443
+    ssl_enable_pq_kex = false
   }
 
   backend {
@@ -559,13 +579,15 @@ resource "fastly_service_vcl" "foo" {
     name              = "%s new with use ssl"
     use_ssl           = true
     ssl_cert_hostname = "httpbin.org"
+    ssl_enable_pq_kex = "null"
   }
 
   backend {
-    address     = "%s"
-    name        = "%s ipv6"
-    port        = 443
-    prefer_ipv6 = true
+    address           = "%s"
+    name              = "%s ipv6"
+    port              = 443
+    prefer_ipv6       = true
+    ssl_enable_pq_kex = true
   }
 
   force_destroy = true
@@ -583,11 +605,12 @@ resource "fastly_service_vcl" "foo" {
   }
 
   backend {
-    address      = "%s"
-    name         = "%s"
-    port         = 443
-    max_lifetime = 0
-    max_use      = 0
+    address           = "%s"
+    name              = "%s"
+    port              = 443
+    max_lifetime      = 0
+    max_use           = 0
+    ssl_enable_pq_kex = "null"
   }
 
   force_destroy = true
@@ -700,13 +723,13 @@ func TestAccFastlyServiceVCLBackend_Minimal(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		KeepAliveTime:       nil, // API returns null when not configured
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil,
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
@@ -759,6 +782,21 @@ func TestAccFastlyServiceVCLBackend_IAM(t *testing.T) {
 	backendName := fmt.Sprintf("backend-tf-%s", acctest.RandString(10))
 	backendAddress := "httpbin.org"
 
+	// iam_external_id must be a customer ID, service ID, or <customer_id>-<service_id>.
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+	testAccPreCheck(t)
+	conn, err := gofastly.NewClient(os.Getenv("FASTLY_API_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := conn.GetCurrentUser(context.TODO())
+	if err != nil {
+		t.Fatal(err)
+	}
+	externalID := gofastly.ToValue(user.CustomerID)
+
 	// Expected backend with API defaults and IAM configuration
 	backend := gofastly.Backend{
 		Address: new(backendAddress),
@@ -772,13 +810,13 @@ func TestAccFastlyServiceVCLBackend_IAM(t *testing.T) {
 		ConnectTimeout:      new(1000),
 		ErrorThreshold:      new(0),
 		FirstByteTimeout:    new(15000),
-		HealthCheck:         new(""),
+		HealthCheck:         nil,
 		Hostname:            new(backendAddress),
 		KeepAliveTime:       nil, // API returns null when not configured
 		MaxConn:             new(200),
 		PreferIPv6:          new(false),
 		RequestCondition:    new(""),
-		Shield:              new(""),
+		Shield:              nil,
 		SSLCheckCert:        new(true),
 		Weight:              new(100),
 		UseSSL:              new(false),
@@ -788,7 +826,7 @@ func TestAccFastlyServiceVCLBackend_IAM(t *testing.T) {
 		IAMRegion:     new("us-east-1"),
 		IAMProduct:    new("aws-s3"),
 		IAMRole:       new("tester"),
-		IAMExternalID: new("aws-external-id"),
+		IAMExternalID: new(externalID),
 	}
 
 	resource.ParallelTest(t, resource.TestCase{
@@ -799,7 +837,7 @@ func TestAccFastlyServiceVCLBackend_IAM(t *testing.T) {
 		CheckDestroy:      testAccCheckServiceVCLDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccServiceVCLBackendIAM(serviceName, domainName, backendAddress, backendName),
+				Config: testAccServiceVCLBackendIAM(serviceName, domainName, backendAddress, backendName, externalID),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckServiceExists("fastly_service_vcl.foo", &service),
 					resource.TestCheckResourceAttr("fastly_service_vcl.foo", "name", serviceName),
@@ -811,7 +849,7 @@ func TestAccFastlyServiceVCLBackend_IAM(t *testing.T) {
 	})
 }
 
-func testAccServiceVCLBackendIAM(serviceName, domainName, backendAddress, backendName string) string {
+func testAccServiceVCLBackendIAM(serviceName, domainName, backendAddress, backendName, externalID string) string {
 	return fmt.Sprintf(`
 resource "fastly_service_vcl" "foo" {
   name = "%s"
@@ -829,11 +867,11 @@ resource "fastly_service_vcl" "foo" {
     iam_region      = "us-east-1"
     iam_product     = "aws-s3"
     iam_role        = "tester"
-    iam_external_id = "aws-external-id"
+    iam_external_id = "%s"
   }
 
   force_destroy = true
-}`, serviceName, domainName, backendAddress, backendName)
+}`, serviceName, domainName, backendAddress, backendName, externalID)
 }
 
 func testAccCheckFastlyServiceVCLBackendAttributes(service *gofastly.ServiceDetail, want []*gofastly.Backend) resource.TestCheckFunc {
@@ -875,5 +913,13 @@ func testAccCheckFastlyServiceVCLBackendAttributes(service *gofastly.ServiceDeta
 		}
 
 		return nil
+	}
+}
+
+func TestNullableBool(t *testing.T) {
+	for _, v := range []string{"true", "false", "null"} {
+		if got := flattenNullableBool(expandNullableBool(v)); got != v {
+			t.Errorf("round trip of %q: got %q", v, got)
+		}
 	}
 }

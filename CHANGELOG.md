@@ -4,6 +4,8 @@
 
 ### ENHANCEMENTS:
 
+- feat(backend): add support for `ssl_enable_pq_kex` on VCL service backends
+
 ### BUG FIXES:
 
 ### Dependencies

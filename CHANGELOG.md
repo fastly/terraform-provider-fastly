@@ -4,12 +4,13 @@
 
 ### ENHANCEMENTS:
 
-- feat(backend): add support for `ssl_enable_pq_kex` to control post-quantum key exchange for TLS 1.3 connections on VCL service backends
+- feat(backend): add support for `ssl_enable_pq_kex` to control post-quantum key exchange for TLS 1.3 connections on VCL service backends ([#1492](https://github.com/fastly/terraform-provider-fastly/pull/1492))
 
 ### BUG FIXES:
 
 ### Dependencies
 - build(deps): `github.com/fastly/go-fastly/v19` from 19.3.1 to 19.4.0 ([#1491](https://github.com/fastly/terraform-provider-fastly/pull/1491))
+- build(deps): `github.com/fastly/go-fastly/v19` from 19.4.0 to 19.4.1 ([#1492](https://github.com/fastly/terraform-provider-fastly/pull/1492))
 
 ## 10.4.0 (November 24, 2026)
 

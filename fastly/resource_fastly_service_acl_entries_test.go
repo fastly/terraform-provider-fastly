@@ -2,7 +2,10 @@ package fastly
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strconv"
@@ -88,6 +91,244 @@ func TestNewACLEntryKeyIgnoresID(t *testing.T) {
 	remote["ip"] = "127.0.0.2"
 	if newACLEntryKey(configured) == newACLEntryKey(remote) {
 		t.Fatal("expected ACL entry keys to include configurable fields")
+	}
+}
+
+func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
+	type entry struct {
+		ID, IP, Subnet, Comment string
+		Negated                 bool
+	}
+
+	type operation struct {
+		Op      string `json:"op"`
+		ID      string `json:"id"`
+		IP      string `json:"ip"`
+		Subnet  int    `json:"subnet"`
+		Comment string `json:"comment"`
+		Negated string `json:"negated"`
+	}
+
+	toRawEntries := func(items []entry, includeID bool) []any {
+		result := make([]any, 0, len(items))
+		for _, item := range items {
+			value := map[string]any{
+				"ip":      item.IP,
+				"subnet":  item.Subnet,
+				"comment": item.Comment,
+				"negated": item.Negated,
+			}
+			if includeID {
+				value["id"] = item.ID
+			}
+			result = append(result, value)
+		}
+		return result
+	}
+
+	tests := []struct {
+		name   string
+		before []entry
+		after  []entry
+		want   []operation
+	}{
+		{
+			name: "comment-only change updates existing entry",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old comment"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "32", Comment: "new comment"},
+			},
+			want: []operation{
+				{
+					Op:      "update",
+					ID:      "entry-a",
+					IP:      "192.0.2.10",
+					Subnet:  32,
+					Comment: "new comment",
+					Negated: "0",
+				},
+			},
+		},
+		{
+			name:   "negated change updates existing entry",
+			before: []entry{{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "same"}},
+			after:  []entry{{IP: "192.0.2.10", Subnet: "32", Comment: "same", Negated: true}},
+			want: []operation{
+				{Op: "update", ID: "entry-a", IP: "192.0.2.10", Subnet: 32, Comment: "same", Negated: "1"},
+			},
+		},
+		{
+			name:   "ip change replaces entry",
+			before: []entry{{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "same"}},
+			after:  []entry{{IP: "192.0.2.11", Subnet: "32", Comment: "same"}},
+			want: []operation{
+				{Op: "delete", ID: "entry-a"},
+				{Op: "create", IP: "192.0.2.11", Subnet: 32, Comment: "same", Negated: "0"},
+			},
+		},
+		{
+			name:   "subnet change replaces entry",
+			before: []entry{{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "same"}},
+			after:  []entry{{IP: "192.0.2.10", Subnet: "24", Comment: "same"}},
+			want: []operation{
+				{Op: "delete", ID: "entry-a"},
+				{Op: "create", IP: "192.0.2.10", Subnet: 24, Comment: "same", Negated: "0"},
+			},
+		},
+		{
+			name: "mixed update delete and create",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old"},
+				{ID: "entry-b", IP: "192.0.2.20", Subnet: "32", Comment: "remove"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "32", Comment: "new"},
+				{IP: "192.0.2.30", Subnet: "32", Comment: "add"},
+			},
+			want: []operation{
+				{Op: "delete", ID: "entry-b"},
+				{Op: "create", IP: "192.0.2.30", Subnet: 32, Comment: "add", Negated: "0"},
+				{Op: "update", ID: "entry-a", IP: "192.0.2.10", Subnet: 32, Comment: "new", Negated: "0"},
+			},
+		},
+
+		{
+			name: "multiple comments updated with overlapping IPs",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "24", Comment: "old a"},
+				{ID: "entry-b", IP: "192.0.2.10", Subnet: "32", Comment: "old b"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "24", Comment: "new a"},
+				{IP: "192.0.2.10", Subnet: "32", Comment: "new b"},
+			},
+			want: []operation{
+				{Op: "update", ID: "entry-a", IP: "192.0.2.10", Subnet: 24, Comment: "new a", Negated: "0"},
+				{Op: "update", ID: "entry-b", IP: "192.0.2.10", Subnet: 32, Comment: "new b", Negated: "0"},
+			},
+		},
+		{
+			name: "unchanged entry is not updated",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old"},
+				{ID: "entry-b", IP: "192.0.2.20", Subnet: "32", Comment: "untouched"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "32", Comment: "new"},
+				{IP: "192.0.2.20", Subnet: "32", Comment: "untouched"},
+			},
+			want: []operation{
+				{Op: "update", ID: "entry-a", IP: "192.0.2.10", Subnet: 32, Comment: "new", Negated: "0"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []operation
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+
+				switch r.Method {
+				case http.MethodPatch:
+					var batch struct {
+						Entries []operation `json:"entries"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+						t.Errorf("invalid batch request: %v", err)
+						http.Error(w, "invalid request", http.StatusBadRequest)
+						return
+					}
+					got = append(got, batch.Entries...)
+					_, _ = w.Write([]byte(`{"status":"ok"}`))
+
+				case http.MethodGet:
+					_, _ = w.Write([]byte(`[]`))
+
+				default:
+					t.Errorf("unexpected request method: %s", r.Method)
+					http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+				}
+			}))
+			defer server.Close()
+
+			conn, err := gofastly.NewClientForEndpoint("test-key", server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resource := resourceServiceACLEntries()
+
+			existing := schema.TestResourceDataRaw(t, resource.Schema, map[string]any{
+				"service_id":     "service-id",
+				"acl_id":         "acl-id",
+				"manage_entries": true,
+			})
+			existing.SetId("service-id/acl-id")
+
+			if err := existing.Set("entry", toRawEntries(tc.before, true)); err != nil {
+				t.Fatal(err)
+			}
+			state := existing.State()
+
+			config := terraform.NewResourceConfigRaw(map[string]any{
+				"service_id":     "service-id",
+				"acl_id":         "acl-id",
+				"manage_entries": true,
+				"entry":          toRawEntries(tc.after, false),
+			})
+
+			diff, err := resource.Diff(context.Background(), state, config, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			d, err := schema.InternalMap(resource.Schema).Data(state, diff)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			oldValue, newValue := d.GetChange("entry")
+			oldEntries := oldValue.(*schema.Set).List()
+			newEntries := newValue.(*schema.Set).List()
+
+			if len(oldEntries) != len(tc.before) || len(newEntries) != len(tc.after) {
+				t.Fatalf("unexpected ACL state: old=%+v new=%+v", oldEntries, newEntries)
+			}
+
+			for _, rawEntry := range oldEntries {
+				entryID := rawEntry.(map[string]any)["id"].(string)
+				if entryID == "" {
+					t.Fatalf("existing ACL entry is missing its ID: %+v", rawEntry)
+				}
+			}
+
+			if !d.HasChange("entry") {
+				t.Fatal("expected ACL entry change")
+			}
+
+			diags := resourceServiceACLEntriesUpdate(
+				context.Background(), d, &APIClient{conn: conn},
+			)
+			if diags.HasError() {
+				t.Fatalf("ACL update failed: %v", diags)
+			}
+
+			want := append([]operation(nil), tc.want...)
+			sort.Slice(got, func(i, j int) bool {
+				return fmt.Sprint(got[i]) < fmt.Sprint(got[j])
+			})
+			sort.Slice(want, func(i, j int) bool {
+				return fmt.Sprint(want[i]) < fmt.Sprint(want[j])
+			})
+
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("unexpected operations:\ngot:  %+v\nwant: %+v", got, want)
+			}
+		})
 	}
 }
 

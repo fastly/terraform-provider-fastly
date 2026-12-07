@@ -180,12 +180,30 @@ func resourceServiceACLEntriesUpdate(ctx context.Context, d *schema.ResourceData
 		oldSet := oe.(*schema.Set)
 		newSet := ne.(*schema.Set)
 
+		type aclEntryAddress struct {
+			ip     string
+			subnet string
+		}
+
+		entryAddress := func(entry map[string]any) aclEntryAddress {
+			return aclEntryAddress{
+				ip:     entry["ip"].(string),
+				subnet: entry["subnet"].(string),
+			}
+		}
+
+		oldEntryIDs := make(map[aclEntryAddress]string, oldSet.Len())
+		for _, rawEntry := range oldSet.List() {
+			oldEntry := rawEntry.(map[string]any)
+			oldEntryIDs[entryAddress(oldEntry)] = oldEntry["id"].(string)
+		}
+
 		setDiff := NewSetDiff(func(resource any) (any, error) {
-			t, ok := resource.(map[string]any)
+			entry, ok := resource.(map[string]any)
 			if !ok {
 				return nil, fmt.Errorf("resource failed to be type asserted: %+v", resource)
 			}
-			return t["id"], nil
+			return entryAddress(entry), nil
 		})
 
 		diffResult, err := setDiff.Diff(oldSet, newSet)
@@ -215,7 +233,16 @@ func resourceServiceACLEntriesUpdate(ctx context.Context, d *schema.ResourceData
 		for _, resource := range diffResult.Modified {
 			resource := resource.(map[string]any)
 
+			entryID := oldEntryIDs[entryAddress(resource)]
+			if entryID == "" {
+				return diag.Errorf(
+					"error updating ACL entry %s/%s: missing entry ID in prior state",
+					resource["ip"],
+					resource["subnet"],
+				)
+			}
 			entry := buildBatchACLEntry(resource, gofastly.UpdateBatchOperation)
+			entry.EntryID = new(entryID)
 			batchACLEntries = append(batchACLEntries, entry)
 		}
 	}

@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
@@ -127,10 +129,11 @@ func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
 	}
 
 	tests := []struct {
-		name   string
-		before []entry
-		after  []entry
-		want   []operation
+		name    string
+		before  []entry
+		after   []entry
+		want    []operation
+		wantErr string
 	}{
 		{
 			name: "comment-only change updates existing entry",
@@ -147,6 +150,25 @@ func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
 					IP:      "192.0.2.10",
 					Subnet:  32,
 					Comment: "new comment",
+					Negated: "0",
+				},
+			},
+		},
+		{
+			name: "equivalent subnet strings update existing entry",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "032", Comment: "new"},
+			},
+			want: []operation{
+				{
+					Op:      "update",
+					ID:      "entry-a",
+					IP:      "192.0.2.10",
+					Subnet:  32,
+					Comment: "new",
 					Negated: "0",
 				},
 			},
@@ -210,6 +232,28 @@ func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
 			},
 		},
 		{
+			name: "duplicate prior-state address is rejected",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old a"},
+				{ID: "entry-b", IP: "192.0.2.10", Subnet: "32", Comment: "old b"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "32", Comment: "new"},
+			},
+			wantErr: "duplicate ACL entry address",
+		},
+		{
+			name: "duplicate configured address is rejected",
+			before: []entry{
+				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old"},
+			},
+			after: []entry{
+				{IP: "192.0.2.10", Subnet: "32", Comment: "new a"},
+				{IP: "192.0.2.10", Subnet: "032", Comment: "new b"},
+			},
+			wantErr: "duplicate ACL entry address",
+		},
+		{
 			name: "unchanged entry is not updated",
 			before: []entry{
 				{ID: "entry-a", IP: "192.0.2.10", Subnet: "32", Comment: "old"},
@@ -228,6 +272,7 @@ func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []operation
+			var gotMu sync.Mutex
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -242,7 +287,10 @@ func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
 						http.Error(w, "invalid request", http.StatusBadRequest)
 						return
 					}
+					gotMu.Lock()
 					got = append(got, batch.Entries...)
+					gotMu.Unlock()
+
 					_, _ = w.Write([]byte(`{"status":"ok"}`))
 
 				case http.MethodGet:
@@ -313,16 +361,55 @@ func TestResourceFastlyServiceACLEntriesUpdateOperations(t *testing.T) {
 			diags := resourceServiceACLEntriesUpdate(
 				context.Background(), d, &APIClient{conn: conn},
 			)
+
+			gotMu.Lock()
+			defer gotMu.Unlock()
+
+			if tc.wantErr != "" {
+				if !diags.HasError() {
+					t.Fatalf(
+						"expected error containing %q, got operations: %+v",
+						tc.wantErr, got,
+					)
+				}
+
+				if !strings.Contains(fmt.Sprint(diags), tc.wantErr) {
+					t.Fatalf("unexpected error: %v", diags)
+				}
+
+				if len(got) != 0 {
+					t.Fatalf("API operations sent despite invalid ACL entries: %+v", got)
+				}
+
+				return
+			}
+
 			if diags.HasError() {
 				t.Fatalf("ACL update failed: %v", diags)
 			}
-
 			want := append([]operation(nil), tc.want...)
+
+			less := func(a, b operation) bool {
+				switch {
+				case a.Op != b.Op:
+					return a.Op < b.Op
+				case a.ID != b.ID:
+					return a.ID < b.ID
+				case a.IP != b.IP:
+					return a.IP < b.IP
+				case a.Subnet != b.Subnet:
+					return a.Subnet < b.Subnet
+				case a.Comment != b.Comment:
+					return a.Comment < b.Comment
+				default:
+					return a.Negated < b.Negated
+				}
+			}
 			sort.Slice(got, func(i, j int) bool {
-				return fmt.Sprint(got[i]) < fmt.Sprint(got[j])
+				return less(got[i], got[j])
 			})
 			sort.Slice(want, func(i, j int) bool {
-				return fmt.Sprint(want[i]) < fmt.Sprint(want[j])
+				return less(want[i], want[j])
 			})
 
 			if !reflect.DeepEqual(got, want) {

@@ -186,18 +186,49 @@ func resourceServiceACLEntriesUpdate(ctx context.Context, d *schema.ResourceData
 		}
 
 		entryAddress := func(entry map[string]any) aclEntryAddress {
+			subnet := entry["subnet"].(string)
+
+			if subnet != "" {
+				if parsedSubnet, err := strconv.Atoi(subnet); err == nil {
+					subnet = strconv.Itoa(parsedSubnet)
+				}
+			}
 			return aclEntryAddress{
 				ip:     entry["ip"].(string),
-				subnet: entry["subnet"].(string),
+				subnet: subnet,
 			}
 		}
 
 		oldEntryIDs := make(map[aclEntryAddress]string, oldSet.Len())
 		for _, rawEntry := range oldSet.List() {
 			oldEntry := rawEntry.(map[string]any)
-			oldEntryIDs[entryAddress(oldEntry)] = oldEntry["id"].(string)
+			key := entryAddress(oldEntry)
+
+			if _, exists := oldEntryIDs[key]; exists {
+				return diag.Errorf(
+					"duplicate ACL entry address in prior state: %s/%s",
+					key.ip,
+					key.subnet,
+				)
+			}
+			oldEntryIDs[key] = oldEntry["id"].(string)
 		}
 
+		seenNewEntries := make(map[aclEntryAddress]struct{}, newSet.Len())
+		for _, rawEntry := range newSet.List() {
+			newEntry := rawEntry.(map[string]any)
+			key := entryAddress(newEntry)
+
+			if _, exists := seenNewEntries[key]; exists {
+				return diag.Errorf(
+					"duplicate ACL entry address in configuration: %s/%s",
+					key.ip,
+					key.subnet,
+				)
+			}
+
+			seenNewEntries[key] = struct{}{}
+		}
 		setDiff := NewSetDiff(func(resource any) (any, error) {
 			entry, ok := resource.(map[string]any)
 			if !ok {

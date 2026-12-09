@@ -4,6 +4,8 @@
 
 ### BUG FIXES:
 
+- fix(acl-entries): preserve existing ACL entry IDs when updating comments or negation, avoiding duplicate entry errors ([#1495](https://github.com/fastly/terraform-provider-fastly/pull/1495))
+
 ### ENHANCEMENTS:
 
 ### Dependencies

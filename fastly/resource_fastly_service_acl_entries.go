@@ -180,12 +180,61 @@ func resourceServiceACLEntriesUpdate(ctx context.Context, d *schema.ResourceData
 		oldSet := oe.(*schema.Set)
 		newSet := ne.(*schema.Set)
 
+		type aclEntryAddress struct {
+			ip     string
+			subnet string
+		}
+
+		entryAddress := func(entry map[string]any) aclEntryAddress {
+			subnet := entry["subnet"].(string)
+
+			if subnet != "" {
+				if parsedSubnet, err := strconv.Atoi(subnet); err == nil {
+					subnet = strconv.Itoa(parsedSubnet)
+				}
+			}
+			return aclEntryAddress{
+				ip:     entry["ip"].(string),
+				subnet: subnet,
+			}
+		}
+
+		oldEntryIDs := make(map[aclEntryAddress]string, oldSet.Len())
+		for _, rawEntry := range oldSet.List() {
+			oldEntry := rawEntry.(map[string]any)
+			key := entryAddress(oldEntry)
+
+			if _, exists := oldEntryIDs[key]; exists {
+				return diag.Errorf(
+					"duplicate ACL entry address in prior state: %s/%s",
+					key.ip,
+					key.subnet,
+				)
+			}
+			oldEntryIDs[key] = oldEntry["id"].(string)
+		}
+
+		seenNewEntries := make(map[aclEntryAddress]struct{}, newSet.Len())
+		for _, rawEntry := range newSet.List() {
+			newEntry := rawEntry.(map[string]any)
+			key := entryAddress(newEntry)
+
+			if _, exists := seenNewEntries[key]; exists {
+				return diag.Errorf(
+					"duplicate ACL entry address in configuration: %s/%s",
+					key.ip,
+					key.subnet,
+				)
+			}
+
+			seenNewEntries[key] = struct{}{}
+		}
 		setDiff := NewSetDiff(func(resource any) (any, error) {
-			t, ok := resource.(map[string]any)
+			entry, ok := resource.(map[string]any)
 			if !ok {
 				return nil, fmt.Errorf("resource failed to be type asserted: %+v", resource)
 			}
-			return t["id"], nil
+			return entryAddress(entry), nil
 		})
 
 		diffResult, err := setDiff.Diff(oldSet, newSet)
@@ -215,7 +264,16 @@ func resourceServiceACLEntriesUpdate(ctx context.Context, d *schema.ResourceData
 		for _, resource := range diffResult.Modified {
 			resource := resource.(map[string]any)
 
+			entryID := oldEntryIDs[entryAddress(resource)]
+			if entryID == "" {
+				return diag.Errorf(
+					"error updating ACL entry %s/%s: missing entry ID in prior state",
+					resource["ip"],
+					resource["subnet"],
+				)
+			}
 			entry := buildBatchACLEntry(resource, gofastly.UpdateBatchOperation)
+			entry.EntryID = new(entryID)
 			batchACLEntries = append(batchACLEntries, entry)
 		}
 	}

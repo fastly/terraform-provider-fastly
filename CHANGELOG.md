@@ -7,6 +7,7 @@
 ### ENHANCEMENTS:
 
 ### Dependencies
+- build(deps): `github.com/fastly/go-fastly/v19` from 19.4.1 to 19.5.0 ([#1496](https://github.com/fastly/terraform-provider-fastly/pull/1496))
 
 ## 10.5.0 (December 03, 2026)
 

@@ -15,11 +15,17 @@ session logs back to a named key.
 ~> **Note:** Deleting a virtual key also deletes any security configuration
 associated with the key.
 
+~> **Note:** Clearing `expires_at` forces a new virtual key to be created.
+
 ## Example Usage
 
 Basic usage:
 
 {{ tffile "examples/resources/ai_runtime_control_virtual_key_basic_usage.tf" }}
+
+With AI Firewall and rate limits:
+
+{{ tffile "examples/resources/ai_runtime_control_virtual_key_firewall_and_limits.tf" }}
 
 ## Import
 

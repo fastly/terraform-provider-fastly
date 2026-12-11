@@ -4,7 +4,11 @@
 
 ### BUG FIXES:
 
+- fix(ai_runtime_control_virtual_key): Clearing `expires_at` now forces a new virtual key instead of a perpetual plan diff ([#1496](https://github.com/fastly/terraform-provider-fastly/pull/1497))
+
 ### ENHANCEMENTS:
+
+- feat(ai_runtime_control): Add AI Firewall, rate limit, and spend limit support to virtual keys, and add the `fastly_ai_runtime_control_virtual_key_failover_policy` resource ([#1496](https://github.com/fastly/terraform-provider-fastly/pull/1497))
 
 ### Dependencies
 - build(deps): `github.com/fastly/go-fastly/v19` from 19.4.1 to 19.5.0 ([#1496](https://github.com/fastly/terraform-provider-fastly/pull/1496))

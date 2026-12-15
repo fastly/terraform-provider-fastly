@@ -24,10 +24,15 @@ func dataSourceFastlyAIRuntimeControlProviderConnections() *schema.Resource {
 				Description: "The provider connections configured for your customer account.",
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
+						"auth_type": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "How AI Runtime Control authenticates with the provider. One of `api-key`, `aws-iam`, or `gcp-iam`.",
+						},
 						"base_url": {
 							Type:        schema.TypeString,
 							Computed:    true,
-							Description: "The base URL of the provider's API.",
+							Description: "The base URL of the provider's API. Only set for `api-key` connections.",
 						},
 						"created_at": {
 							Type:        schema.TypeString,
@@ -49,6 +54,11 @@ func dataSourceFastlyAIRuntimeControlProviderConnections() *schema.Resource {
 							Type:        schema.TypeString,
 							Computed:    true,
 							Description: "The display name of the provider connection.",
+						},
+						"region": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "The cloud region API requests are sent to. Only set for `aws-iam` and `gcp-iam` connections.",
 						},
 						"secret_id": {
 							Type:        schema.TypeString,
@@ -104,8 +114,10 @@ func flattenAIRuntimeControlProviderConnections(remoteState []providerconnection
 		result[i] = map[string]any{
 			"id":         pc.ID,
 			"name":       pc.Name,
+			"auth_type":  aiRuntimeControlAuthType(pc.AuthType),
 			"models":     pc.Models,
 			"base_url":   pc.BaseURL,
+			"region":     pc.Region,
 			"secret_id":  pc.SecretID,
 			"created_at": pc.CreatedAt,
 			"updated_at": pc.UpdatedAt,

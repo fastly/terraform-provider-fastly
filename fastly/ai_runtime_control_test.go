@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -125,17 +126,38 @@ func TestFlattenAIRuntimeControlProviderConnections(t *testing.T) {
 			CreatedAt: "2026-05-07T17:13:56Z",
 			UpdatedAt: "2026-05-20T12:10:02Z",
 		},
+		{
+			ID:       "4Zw97C234SHNTghiIbkC",
+			Name:     "bedrock",
+			AuthType: "aws-iam",
+			Models:   []string{"anthropic.claude-sonnet-4-20250514-v1:0"},
+			Region:   "us-east-1",
+		},
 	}
 
 	want := []map[string]any{
 		{
+			// A missing auth type flattens to api-key.
 			"id":         "3Yv86B123RGMSfghHajB",
 			"name":       "OpenAI",
+			"auth_type":  "api-key",
 			"models":     []string{"gpt-4o", "gpt-4o-mini"},
 			"base_url":   "https://api.openai.com",
+			"region":     "",
 			"secret_id":  "test-hash",
 			"created_at": "2026-05-07T17:13:56Z",
 			"updated_at": "2026-05-20T12:10:02Z",
+		},
+		{
+			"id":         "4Zw97C234SHNTghiIbkC",
+			"name":       "bedrock",
+			"auth_type":  "aws-iam",
+			"models":     []string{"anthropic.claude-sonnet-4-20250514-v1:0"},
+			"base_url":   "",
+			"region":     "us-east-1",
+			"secret_id":  "",
+			"created_at": "",
+			"updated_at": "",
 		},
 	}
 
@@ -365,5 +387,221 @@ func TestAIRuntimeControlVirtualKeyCreateSpendLimitFailureWarns(t *testing.T) {
 	}
 	if d.Get("spend_limit_enabled").(bool) {
 		t.Errorf("expected spend_limit_enabled to reflect the API (false)")
+	}
+}
+
+func TestAIRuntimeControlAuthErrors(t *testing.T) {
+	apiKey := map[string]string{"name": "openai", "base_url": "https://api.openai.com", "api_key": "secret"}
+	awsIAM := map[string]string{"name": "bedrock", "region": "us-east-1", "customer_role_arn": "arn:aws:iam::123456789012:role/Bedrock"}
+	gcpIAM := map[string]string{
+		"name": "vertex", "region": "us-central1", "pool_id": "fastly-pool", "workload_provider_id": "fastly-provider",
+		"service_account_email": "arc@example.iam.gserviceaccount.com", "project_id": "example", "project_number": "123456789012",
+	}
+
+	with := func(base map[string]string, k, v string) map[string]string {
+		out := map[string]string{}
+		for key, value := range base {
+			out[key] = value
+		}
+		out[k] = v
+		return out
+	}
+
+	for _, tc := range []struct {
+		name     string
+		authType string
+		values   map[string]string
+		unknown  []string
+		wantErrs []string
+	}{
+		{name: "api-key valid", authType: "api-key", values: apiKey},
+		{name: "aws-iam valid", authType: "aws-iam", values: awsIAM},
+		{name: "gcp-iam valid", authType: "gcp-iam", values: gcpIAM},
+		{
+			name: "api-key missing api_key", authType: "api-key", values: with(apiKey, "api_key", ""),
+			wantErrs: []string{"`api_key` is required when `auth_type` is \"api-key\""},
+		},
+		{
+			name: "api-key with region", authType: "api-key", values: with(apiKey, "region", "us-east-1"),
+			wantErrs: []string{"`region` is not supported when `auth_type` is \"api-key\""},
+		},
+		{
+			name: "aws-iam missing region and with api_key", authType: "aws-iam", values: with(with(awsIAM, "region", ""), "api_key", "secret"),
+			wantErrs: []string{
+				"`region` is required when `auth_type` is \"aws-iam\"",
+				"`api_key` is not supported when `auth_type` is \"aws-iam\"",
+			},
+		},
+		{
+			name: "aws-iam wrong name", authType: "aws-iam", values: with(awsIAM, "name", "my-bedrock"),
+			wantErrs: []string{"`name` must be \"bedrock\" when `auth_type` is \"aws-iam\", got \"my-bedrock\""},
+		},
+		{
+			name: "gcp-iam missing project_number", authType: "gcp-iam", values: with(gcpIAM, "project_number", ""),
+			wantErrs: []string{"`project_number` is required when `auth_type` is \"gcp-iam\""},
+		},
+		{
+			// Unknown values may still resolve to valid ones.
+			name: "unknown values are skipped", authType: "aws-iam", values: map[string]string{},
+			unknown: []string{"name", "region", "customer_role_arn"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unknown := map[string]bool{}
+			for _, k := range tc.unknown {
+				unknown[k] = true
+			}
+
+			err := aiRuntimeControlAuthErrors(tc.authType, func(key string) (string, bool) {
+				if unknown[key] {
+					return "", false
+				}
+				return tc.values[key], true
+			})
+
+			var got []string
+			if err != nil {
+				got = strings.Split(err.Error(), "\n")
+			}
+			if diff := cmp.Diff(tc.wantErrs, got); diff != "" {
+				t.Fatalf("unexpected errors (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestAIRuntimeControlProviderConnectionAuthTypeDiff(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		oldAuthType string
+		config      map[string]any
+		wantReplace bool
+		wantErr     bool
+	}{
+		{
+			// State from before auth_type existed must not force a new
+			// connection.
+			name:        "existing api-key connection without auth_type in state",
+			oldAuthType: "",
+			config:      map[string]any{"name": "openai", "base_url": "https://api.openai.com", "api_key": "secret", "models": []any{"gpt-4o"}},
+			wantReplace: false,
+		},
+		{
+			name:        "switching to aws-iam",
+			oldAuthType: "api-key",
+			config:      map[string]any{"name": "bedrock", "auth_type": "aws-iam", "region": "us-east-1", "customer_role_arn": "arn:aws:iam::123456789012:role/Bedrock", "models": []any{"m"}},
+			wantReplace: true,
+		},
+		{
+			name:        "aws-iam with base_url is rejected at plan time",
+			oldAuthType: "aws-iam",
+			config:      map[string]any{"name": "bedrock", "auth_type": "aws-iam", "region": "us-east-1", "customer_role_arn": "arn:aws:iam::123456789012:role/Bedrock", "base_url": "https://example.com", "models": []any{"m"}},
+			wantErr:     true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &terraform.InstanceState{
+				ID: "3Yv86B123RGMSfghHajB",
+				Attributes: map[string]string{
+					"id":        "3Yv86B123RGMSfghHajB",
+					"name":      tc.config["name"].(string),
+					"base_url":  "https://api.openai.com",
+					"api_key":   "secret",
+					"models.#":  "1",
+					"models.0":  "gpt-4o",
+					"secret_id": "test-hash",
+				},
+			}
+			if tc.oldAuthType != "" {
+				state.Attributes["auth_type"] = tc.oldAuthType
+			}
+
+			diff, err := resourceFastlyAIRuntimeControlProviderConnection().Diff(context.Background(), state, terraform.NewResourceConfigRaw(tc.config), nil)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got none")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := diff != nil && diff.RequiresNew(); got != tc.wantReplace {
+				t.Errorf("want replace %t, got %t", tc.wantReplace, got)
+			}
+		})
+	}
+}
+
+// The API rejects a partial update of the gcp-iam credentials, so changing one
+// must send all five.
+func TestAIRuntimeControlProviderConnectionUpdateSendsAllGCPCredentials(t *testing.T) {
+	const id = "3Yv86B123RGMSfghHajB"
+	var patched map[string]any
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/ai-runtime-control/v1/provider-connections/"+id:
+			if err := json.NewDecoder(r.Body).Decode(&patched); err != nil {
+				t.Errorf("decoding PATCH body: %s", err)
+			}
+			_, _ = w.Write([]byte(`{"id":"` + id + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/ai-runtime-control/v1/provider-connections/"+id:
+			_, _ = w.Write([]byte(`{"id":"` + id + `","name":"vertex","auth_type":"gcp-iam","region":"us-central1","models":["m"]}`))
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	conn, err := gofastly.NewClientForEndpoint("test-key", ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	credentials := map[string]string{
+		"pool_id":               "fastly-pool",
+		"workload_provider_id":  "fastly-provider",
+		"service_account_email": "arc@example.iam.gserviceaccount.com",
+		"project_id":            "example",
+		"project_number":        "123456789012",
+	}
+
+	state := &terraform.InstanceState{
+		ID: id,
+		Attributes: map[string]string{
+			"id": id, "name": "vertex", "auth_type": "gcp-iam", "region": "us-central1",
+			"models.#": "1", "models.0": "m",
+		},
+	}
+	config := map[string]any{"name": "vertex", "auth_type": "gcp-iam", "region": "us-central1", "models": []any{"m"}}
+	for k, v := range credentials {
+		state.Attributes[k] = v
+		config[k] = v
+	}
+	// Change only one of the five.
+	config["pool_id"] = "fastly-pool-updated"
+
+	r := resourceFastlyAIRuntimeControlProviderConnection()
+	diff, err := r.Diff(context.Background(), state, terraform.NewResourceConfigRaw(config), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := schema.InternalMap(r.Schema).Data(state, diff)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if diags := resourceFastlyAIRuntimeControlProviderConnectionUpdate(context.Background(), d, &APIClient{conn: conn}); diags.HasError() {
+		t.Fatalf("unexpected errors: %v", diags)
+	}
+
+	credentials["pool_id"] = "fastly-pool-updated"
+	for k, want := range credentials {
+		if got := patched[k]; got != want {
+			t.Errorf("PATCH %s: want %q, got %v", k, want, got)
+		}
 	}
 }

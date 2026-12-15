@@ -9,7 +9,7 @@
 ### ENHANCEMENTS:
 
 - feat(ai_runtime_control): Add AI Firewall, rate limit, and spend limit support to virtual keys, and add the `fastly_ai_runtime_control_virtual_key_failover_policy` resource ([#1496](https://github.com/fastly/terraform-provider-fastly/pull/1497))
-- feat(ai_runtime_control_provider_connection): Add support for Amazon Bedrock (`aws-iam`) and Google Vertex AI (`gcp-iam`) provider connections
+- feat(ai_runtime_control_provider_connection): Add support for Amazon Bedrock (`aws-iam`) and Google Vertex AI (`gcp-iam`) provider connections ([#1500](https://github.com/fastly/terraform-provider-fastly/pull/1500))
 
 ### Dependencies
 - build(deps): `github.com/fastly/go-fastly/v19` from 19.4.1 to 19.5.0 ([#1496](https://github.com/fastly/terraform-provider-fastly/pull/1496))

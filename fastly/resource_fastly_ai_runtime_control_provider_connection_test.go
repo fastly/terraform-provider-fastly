@@ -217,6 +217,7 @@ func TestAccFastlyAIRuntimeControlProviderConnection_invalidAuth(t *testing.T) {
 			testAccPreCheck(t)
 		},
 		ProviderFactories: testAccProviders,
+		CheckDestroy:      testAccCheckAIRuntimeControlProviderConnectionDestroy,
 		Steps: []resource.TestStep{
 			{
 				Config: `

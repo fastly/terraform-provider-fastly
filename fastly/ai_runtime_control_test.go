@@ -605,3 +605,22 @@ func TestAIRuntimeControlProviderConnectionUpdateSendsAllGCPCredentials(t *testi
 		}
 	}
 }
+
+// A new connection's plan must include the default auth_type, so Create sends
+// it rather than relying on the API's default.
+func TestAIRuntimeControlProviderConnectionNewPlanIncludesAuthType(t *testing.T) {
+	config := map[string]any{"name": "openai", "base_url": "https://api.openai.com", "api_key": "secret", "models": []any{"gpt-4o"}}
+
+	diff, err := resourceFastlyAIRuntimeControlProviderConnection().Diff(context.Background(), nil, terraform.NewResourceConfigRaw(config), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	attr, ok := diff.Attributes["auth_type"]
+	if !ok {
+		t.Fatal("expected auth_type in the plan for a new connection")
+	}
+	if attr.New != "api-key" {
+		t.Errorf("expected auth_type to be planned as %q, got %q", "api-key", attr.New)
+	}
+}

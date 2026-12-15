@@ -49,8 +49,8 @@ func resourceFastlyAIRuntimeControlProviderConnection() *schema.Resource {
 				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{aiRuntimeControlAuthTypeAPIKey, aiRuntimeControlAuthTypeAWSIAM, aiRuntimeControlAuthTypeGCPIAM}, false)),
 				// Connections created before auth_type existed have no value in
 				// state until the next refresh, and must not be replaced.
-				DiffSuppressFunc: func(_, oldValue, newValue string, _ *schema.ResourceData) bool {
-					return oldValue == "" && newValue == aiRuntimeControlAuthTypeAPIKey
+				DiffSuppressFunc: func(_, oldValue, newValue string, d *schema.ResourceData) bool {
+					return d.Id() != "" && oldValue == "" && newValue == aiRuntimeControlAuthTypeAPIKey
 				},
 			},
 			"base_url": {

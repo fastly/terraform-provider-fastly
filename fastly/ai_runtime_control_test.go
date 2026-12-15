@@ -624,3 +624,45 @@ func TestAIRuntimeControlProviderConnectionNewPlanIncludesAuthType(t *testing.T)
 		t.Errorf("expected auth_type to be planned as %q, got %q", "api-key", attr.New)
 	}
 }
+
+// Values unknown at plan time skip CustomizeDiff, so Create and Update must
+// validate the resolved values before calling the API.
+func TestAIRuntimeControlProviderConnectionApplyValidatesAuth(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected API request: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer ts.Close()
+
+	conn, err := gofastly.NewClientForEndpoint("test-key", ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := &APIClient{conn: conn}
+
+	// aws-iam without the required region.
+	raw := map[string]any{
+		"name":              "bedrock",
+		"auth_type":         "aws-iam",
+		"customer_role_arn": "arn:aws:iam::123456789012:role/Bedrock",
+		"models":            []any{"m"},
+	}
+	r := resourceFastlyAIRuntimeControlProviderConnection()
+
+	t.Run("create", func(t *testing.T) {
+		d := schema.TestResourceDataRaw(t, r.Schema, raw)
+		diags := resourceFastlyAIRuntimeControlProviderConnectionCreate(context.Background(), d, meta)
+		if !diags.HasError() {
+			t.Fatal("expected an error")
+		}
+	})
+
+	t.Run("update", func(t *testing.T) {
+		d := schema.TestResourceDataRaw(t, r.Schema, raw)
+		d.SetId("3Yv86B123RGMSfghHajB")
+		diags := resourceFastlyAIRuntimeControlProviderConnectionUpdate(context.Background(), d, meta)
+		if !diags.HasError() {
+			t.Fatal("expected an error")
+		}
+	})
+}

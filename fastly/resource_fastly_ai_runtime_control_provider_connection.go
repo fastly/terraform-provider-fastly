@@ -206,6 +206,14 @@ func aiRuntimeControlAuthErrors(authType string, lookup func(key string) (value 
 	return errors.Join(errs...)
 }
 
+// validateAIRuntimeControlProviderConnectionAuth checks the resolved values
+// before an API request, since CustomizeDiff skips values unknown at plan time.
+func validateAIRuntimeControlProviderConnectionAuth(d *schema.ResourceData) error {
+	return aiRuntimeControlAuthErrors(d.Get("auth_type").(string), func(key string) (string, bool) {
+		return d.Get(key).(string), true
+	})
+}
+
 func validateAIRuntimeControlProviderConnectionAuthDiff(_ context.Context, d *schema.ResourceDiff, _ any) error {
 	if !d.NewValueKnown("auth_type") {
 		return nil
@@ -220,6 +228,10 @@ func validateAIRuntimeControlProviderConnectionAuthDiff(_ context.Context, d *sc
 
 func resourceFastlyAIRuntimeControlProviderConnectionCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	conn := meta.(*APIClient).conn
+
+	if err := validateAIRuntimeControlProviderConnectionAuth(d); err != nil {
+		return diag.FromErr(err)
+	}
 
 	i := providerconnection.CreateInput{
 		Name:                new(d.Get("name").(string)),
@@ -299,6 +311,10 @@ func resourceFastlyAIRuntimeControlProviderConnectionRead(ctx context.Context, d
 
 func resourceFastlyAIRuntimeControlProviderConnectionUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	conn := meta.(*APIClient).conn
+
+	if err := validateAIRuntimeControlProviderConnectionAuth(d); err != nil {
+		return diag.FromErr(err)
+	}
 
 	// The API applies a partial update, so only send what actually changed.
 	i := providerconnection.UpdateInput{

@@ -103,6 +103,36 @@ func dataSourceFastlyAIRuntimeControlVirtualKeys() *schema.Resource {
 							Computed:    true,
 							Description: "The AI model provider name.",
 						},
+						"rpm_limit": {
+							Type:        schema.TypeInt,
+							Computed:    true,
+							Description: "The requests-per-minute rate limit for the virtual key. `0` if there is no limit.",
+						},
+						"security_action": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "The action AI Firewall takes when it detects a violation. One of `log`, `block`, or `replace`. Empty if it has not been set.",
+						},
+						"security_enabled": {
+							Type:        schema.TypeBool,
+							Computed:    true,
+							Description: "Whether AI Firewall is enabled for requests made with the virtual key.",
+						},
+						"spend_limit_enabled": {
+							Type:        schema.TypeBool,
+							Computed:    true,
+							Description: "Whether spend tracking is enabled for the virtual key.",
+						},
+						"spend_limit_enabled_on": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "Timestamp (UTC) of when `spend_limit_enabled` was last set to `true`. Empty if it has never been enabled.",
+						},
+						"tpm_limit": {
+							Type:        schema.TypeInt,
+							Computed:    true,
+							Description: "The tokens-per-minute rate limit for the virtual key. `0` if there is no limit.",
+						},
 						"type": {
 							Type:        schema.TypeString,
 							Computed:    true,
@@ -189,6 +219,13 @@ func flattenAIRuntimeControlVirtualKeys(remoteState []key.VirtualKeyListItem) []
 			"expires_at":   gofastly.ToValue(vk.ExpiresAt),
 			"deleted_at":   gofastly.ToValue(vk.DeletedAt),
 			"last_used_at": gofastly.ToValue(vk.LastUsedAt),
+
+			"security_enabled":       gofastly.ToValue(vk.SecurityEnabled),
+			"security_action":        gofastly.ToValue(vk.SecurityAction),
+			"rpm_limit":              gofastly.ToValue(vk.RPMLimit),
+			"tpm_limit":              gofastly.ToValue(vk.TPMLimit),
+			"spend_limit_enabled":    vk.SpendLimitEnabled,
+			"spend_limit_enabled_on": gofastly.ToValue(vk.SpendLimitEnabledOn),
 		}
 	}
 

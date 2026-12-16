@@ -2,6 +2,7 @@ package fastly
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -22,6 +23,7 @@ func resourceFastlyAIRuntimeControlVirtualKey() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: forceNewOnExpiresAtRemoval,
 		Schema: map[string]*schema.Schema{
 			// Only the create (and rotate, which this provider does not
 			// expose) response includes the token, so it can only be
@@ -45,7 +47,7 @@ func resourceFastlyAIRuntimeControlVirtualKey() *schema.Resource {
 			"expires_at": {
 				Type:             schema.TypeString,
 				Optional:         true,
-				Description:      "The date and time the virtual key expires, in RFC 3339 format. Once set, this value cannot be unset, only changed.",
+				Description:      "The date and time the virtual key expires, in RFC 3339 format. Clearing this forces a new virtual key to be created.",
 				ValidateDiagFunc: validation.ToDiagFunc(validation.IsRFC3339Time),
 				DiffSuppressFunc: diffSuppressEquivalentRFC3339,
 			},
@@ -56,7 +58,8 @@ func resourceFastlyAIRuntimeControlVirtualKey() *schema.Resource {
 			},
 			"model": {
 				Type:        schema.TypeString,
-				Required:    true,
+				Optional:    true,
+				Computed:    true,
 				Description: "The AI model identifier, e.g. `claude-sonnet-4-20250514`.",
 			},
 			"name": {
@@ -71,6 +74,42 @@ func resourceFastlyAIRuntimeControlVirtualKey() *schema.Resource {
 				Type:        schema.TypeString,
 				Required:    true,
 				Description: "The AI model provider name, e.g. `Anthropic`.",
+			},
+			"rpm_limit": {
+				Type:             schema.TypeInt,
+				Optional:         true,
+				Description:      "The requests-per-minute rate limit for this virtual key. Omit for no limit.",
+				ValidateDiagFunc: validation.ToDiagFunc(validation.IntAtLeast(1)),
+			},
+			"security_action": {
+				Type:             schema.TypeString,
+				Optional:         true,
+				Computed:         true,
+				Description:      "The action AI Firewall takes when it detects a violation on a request made with this virtual key. One of `log`, `block`, or `replace`.",
+				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"log", "block", "replace"}, false)),
+			},
+			"security_enabled": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Computed:    true,
+				Description: "Whether AI Firewall is enabled for requests made with this virtual key.",
+			},
+			"spend_limit_enabled": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Default:     false,
+				Description: "Whether spend tracking is enabled for this virtual key. Default `false`.",
+			},
+			"spend_limit_enabled_on": {
+				Type:        schema.TypeString,
+				Computed:    true,
+				Description: "Timestamp (UTC) of when `spend_limit_enabled` was last set to `true`. Not cleared when the spend limit is later disabled.",
+			},
+			"tpm_limit": {
+				Type:             schema.TypeInt,
+				Optional:         true,
+				Description:      "The tokens-per-minute rate limit for this virtual key. Omit for no limit.",
+				ValidateDiagFunc: validation.ToDiagFunc(validation.IntAtLeast(1)),
 			},
 			"type": {
 				Type:        schema.TypeString,
@@ -96,8 +135,25 @@ func resourceFastlyAIRuntimeControlVirtualKeyCreate(ctx context.Context, d *sche
 
 	i := key.CreateInput{
 		Name:     new(d.Get("name").(string)),
-		Model:    new(d.Get("model").(string)),
 		Provider: new(d.Get("provider_name").(string)),
+	}
+
+	if v, ok := d.GetOk("model"); ok {
+		i.Model = new(v.(string))
+	}
+	// GetOkExists is needed so an explicit `false` is still sent.
+	//nolint:staticcheck
+	if v, ok := d.GetOkExists("security_enabled"); ok {
+		i.SecurityEnabled = new(v.(bool))
+	}
+	if v, ok := d.GetOk("security_action"); ok {
+		i.SecurityAction = new(v.(string))
+	}
+	if v, ok := d.GetOk("rpm_limit"); ok {
+		i.RPMLimit = new(v.(int))
+	}
+	if v, ok := d.GetOk("tpm_limit"); ok {
+		i.TPMLimit = new(v.(int))
 	}
 
 	if v, ok := d.GetOk("expires_at"); ok {
@@ -124,7 +180,26 @@ func resourceFastlyAIRuntimeControlVirtualKeyCreate(ctx context.Context, d *sche
 		return diag.FromErr(err)
 	}
 
-	return resourceFastlyAIRuntimeControlVirtualKeyRead(ctx, d, meta)
+	var diags diag.Diagnostics
+
+	// The API does not accept spend_limit_enabled on create, only on update.
+	// A failure here is a warning rather than an error, so the key and its
+	// access token are kept and the next apply retries the update in place.
+	if d.Get("spend_limit_enabled").(bool) {
+		u := key.UpdateInput{
+			KeyID:             new(vk.ID),
+			SpendLimitEnabled: new(true),
+		}
+		if _, err := key.Update(gofastly.NewContextForResourceID(ctx, vk.ID), conn, &u); err != nil {
+			diags = append(diags, diag.Diagnostic{
+				Severity: diag.Warning,
+				Summary:  "Virtual key created, but spend_limit_enabled could not be enabled",
+				Detail:   fmt.Sprintf("%s. Run terraform apply again to retry.", err),
+			})
+		}
+	}
+
+	return append(diags, resourceFastlyAIRuntimeControlVirtualKeyRead(ctx, d, meta)...)
 }
 
 func resourceFastlyAIRuntimeControlVirtualKeyRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -185,6 +260,24 @@ func resourceFastlyAIRuntimeControlVirtualKeyRead(ctx context.Context, d *schema
 	if err := d.Set("last_used_at", vk.LastUsedAt); err != nil {
 		return diag.FromErr(err)
 	}
+	if err := d.Set("security_enabled", gofastly.ToValue(vk.SecurityEnabled)); err != nil {
+		return diag.FromErr(err)
+	}
+	if err := d.Set("security_action", gofastly.ToValue(vk.SecurityAction)); err != nil {
+		return diag.FromErr(err)
+	}
+	if err := d.Set("rpm_limit", gofastly.ToValue(vk.RPMLimit)); err != nil {
+		return diag.FromErr(err)
+	}
+	if err := d.Set("tpm_limit", gofastly.ToValue(vk.TPMLimit)); err != nil {
+		return diag.FromErr(err)
+	}
+	if err := d.Set("spend_limit_enabled", vk.SpendLimitEnabled); err != nil {
+		return diag.FromErr(err)
+	}
+	if err := d.Set("spend_limit_enabled_on", vk.SpendLimitEnabledOn); err != nil {
+		return diag.FromErr(err)
+	}
 
 	return nil
 }
@@ -201,7 +294,9 @@ func resourceFastlyAIRuntimeControlVirtualKeyUpdate(ctx context.Context, d *sche
 		i.Name = new(d.Get("name").(string))
 	}
 	if d.HasChange("model") {
-		i.Model = new(d.Get("model").(string))
+		if v, ok := d.GetOk("model"); ok {
+			i.Model = new(v.(string))
+		}
 	}
 	if d.HasChange("provider_name") {
 		i.Provider = new(d.Get("provider_name").(string))
@@ -214,6 +309,23 @@ func resourceFastlyAIRuntimeControlVirtualKeyUpdate(ctx context.Context, d *sche
 			}
 			i.ExpiresAt = &expiresAt
 		}
+	}
+	if d.HasChange("security_enabled") {
+		i.SecurityEnabled = new(d.Get("security_enabled").(bool))
+	}
+	if d.HasChange("security_action") {
+		if v, ok := d.GetOk("security_action"); ok {
+			i.SecurityAction = new(v.(string))
+		}
+	}
+	if d.HasChange("rpm_limit") {
+		i.RPMLimit = nullableLimit(d.Get("rpm_limit").(int))
+	}
+	if d.HasChange("tpm_limit") {
+		i.TPMLimit = nullableLimit(d.Get("tpm_limit").(int))
+	}
+	if d.HasChange("spend_limit_enabled") {
+		i.SpendLimitEnabled = new(d.Get("spend_limit_enabled").(bool))
 	}
 
 	log.Printf("[DEBUG] UPDATE: AI Runtime Control virtual key input: %#v", i)
@@ -242,6 +354,28 @@ func resourceFastlyAIRuntimeControlVirtualKeyDelete(ctx context.Context, d *sche
 	}
 
 	return nil
+}
+
+// forceNewOnExpiresAtRemoval replaces the key when expires_at is removed,
+// since an expiration cannot be cleared in place.
+func forceNewOnExpiresAtRemoval(_ context.Context, d *schema.ResourceDiff, _ any) error {
+	if !d.HasChange("expires_at") {
+		return nil
+	}
+	o, n := d.GetChange("expires_at")
+	if o.(string) != "" && n.(string) == "" {
+		return d.ForceNew("expires_at")
+	}
+	return nil
+}
+
+// nullableLimit maps an unset (zero) rate limit to an explicit null, which
+// the API treats as "no limit".
+func nullableLimit(v int) *gofastly.Nullable[int] {
+	if v == 0 {
+		return gofastly.NullValue[int]()
+	}
+	return gofastly.NewNullable(v)
 }
 
 // diffSuppressEquivalentRFC3339 treats two RFC 3339 timestamps as equal when

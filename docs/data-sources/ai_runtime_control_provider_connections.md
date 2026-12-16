@@ -44,10 +44,12 @@ output "fastly_ai_runtime_control_openai_connection_id" {
 
 Read-Only:
 
+- `auth_type` (String)
 - `base_url` (String)
 - `created_at` (String)
 - `id` (String)
 - `models` (List of String)
 - `name` (String)
+- `region` (String)
 - `secret_id` (String)
 - `updated_at` (String)

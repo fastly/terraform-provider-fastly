@@ -1,0 +1,1 @@
+$ terraform import fastly_ai_runtime_control_virtual_key_failover_policy.demo xxxxxxxxxxxxxxxxxxxx

@@ -8,8 +8,8 @@ description: |-
 # fastly_ai_runtime_control_virtual_keys
 
 Use this data source to get the list of virtual keys configured for your customer
-account in [Fastly AI Runtime Control][1], optionally filtered by model,
-provider, or a substring match on the key name.
+account in [Fastly AI Runtime Control][1], optionally filtered by provider or a
+substring match on the key name.
 
 ~> **Note:** Access tokens are never returned by this endpoint.
 
@@ -67,6 +67,12 @@ Read-Only:
 - `model` (String)
 - `name` (String)
 - `provider` (String)
+- `rpm_limit` (Number)
+- `security_action` (String)
+- `security_enabled` (Boolean)
+- `spend_limit_enabled` (Boolean)
+- `spend_limit_enabled_on` (String)
+- `tpm_limit` (Number)
 - `type` (String)
 - `updated_at` (String)
 - `user_id` (String)

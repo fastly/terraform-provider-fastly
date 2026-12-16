@@ -15,6 +15,8 @@ session logs back to a named key.
 ~> **Note:** Deleting a virtual key also deletes any security configuration
 associated with the key.
 
+~> **Note:** Clearing `expires_at` forces a new virtual key to be created.
+
 ## Example Usage
 
 Basic usage:
@@ -22,9 +24,27 @@ Basic usage:
 ```terraform
 resource "fastly_ai_runtime_control_virtual_key" "demo" {
   name          = "prod website chatbot"
-  model         = "claude-sonnet-4-20250514"
   provider_name = "Anthropic"
   expires_at    = "2026-08-05T17:13:36Z"
+}
+```
+
+With AI Firewall and rate limits:
+
+```terraform
+resource "fastly_ai_runtime_control_virtual_key" "demo" {
+  name          = "prod website chatbot"
+  provider_name = "Anthropic"
+
+  # Block requests that AI Firewall flags as a violation.
+  security_enabled = true
+  security_action  = "block"
+
+  # Omit either limit for no limit.
+  rpm_limit = 60
+  tpm_limit = 100000
+
+  spend_limit_enabled = true
 }
 ```
 
@@ -43,13 +63,18 @@ $ terraform import fastly_ai_runtime_control_virtual_key.demo xxxxxxxxxxxxxxxxxx
 
 ### Required
 
-- `model` (String) The AI model identifier, e.g. `claude-sonnet-4-20250514`.
 - `name` (String) The display name of the virtual key.
 - `provider_name` (String) The AI model provider name, e.g. `Anthropic`.
 
 ### Optional
 
-- `expires_at` (String) The date and time the virtual key expires, in RFC 3339 format. Once set, this value cannot be unset, only changed.
+- `expires_at` (String) The date and time the virtual key expires, in RFC 3339 format. Clearing this forces a new virtual key to be created.
+- `model` (String) The AI model identifier, e.g. `claude-sonnet-4-20250514`.
+- `rpm_limit` (Number) The requests-per-minute rate limit for this virtual key. Omit for no limit.
+- `security_action` (String) The action AI Firewall takes when it detects a violation on a request made with this virtual key. One of `log`, `block`, or `replace`.
+- `security_enabled` (Boolean) Whether AI Firewall is enabled for requests made with this virtual key.
+- `spend_limit_enabled` (Boolean) Whether spend tracking is enabled for this virtual key. Default `false`.
+- `tpm_limit` (Number) The tokens-per-minute rate limit for this virtual key. Omit for no limit.
 
 ### Read-Only
 
@@ -58,6 +83,7 @@ $ terraform import fastly_ai_runtime_control_virtual_key.demo xxxxxxxxxxxxxxxxxx
 - `created_by` (String) The display name of the user who created the virtual key.
 - `id` (String) The ID of this resource.
 - `last_used_at` (String) Timestamp (UTC) of when the virtual key was last used to make a request.
+- `spend_limit_enabled_on` (String) Timestamp (UTC) of when `spend_limit_enabled` was last set to `true`. Not cleared when the spend limit is later disabled.
 - `type` (String) The type of the resource.
 - `updated_at` (String) Timestamp (UTC) of when the virtual key was last updated.
 - `user_id` (String) The ID of the user who created the virtual key.

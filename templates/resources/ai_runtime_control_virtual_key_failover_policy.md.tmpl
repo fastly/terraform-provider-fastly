@@ -1,0 +1,29 @@
+---
+layout: "fastly"
+page_title: "Fastly: ai_runtime_control_virtual_key_failover_policy"
+sidebar_current: "docs-fastly-resource-ai-runtime-control-virtual-key-failover-policy"
+description: |-
+  Provides a Fastly AI Runtime Control virtual key failover policy
+---
+
+# fastly_ai_runtime_control_virtual_key_failover_policy
+
+Provides the failover policy for a Fastly AI Runtime Control virtual key: an
+ordered list of provider connections, and the conditions that cause a request to
+fail over to the next one.
+
+~> **Note:** Destroying this resource resets the failover policy to its defaults.
+
+## Example Usage
+
+Basic usage:
+
+{{ tffile "examples/resources/ai_runtime_control_virtual_key_failover_policy_basic_usage.tf" }}
+
+## Import
+
+Fastly AI Runtime Control virtual key failover policies can be imported using the virtual key ID, e.g.
+
+{{ codefile "sh" "examples/resources/components/ai_runtime_control_virtual_key_failover_policy_import_cmd.txt" }}
+
+{{ .SchemaMarkdown | trimspace }}

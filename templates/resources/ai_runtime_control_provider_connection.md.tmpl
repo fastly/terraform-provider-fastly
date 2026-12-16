@@ -13,18 +13,27 @@ credentials AI Runtime Control uses to reach an AI provider on your behalf, alon
 with the set of models the connection is allowed to use. Each customer account is
 limited to 25 provider connections.
 
-~> **Note:** A provider connection cannot be deleted while it is still referenced
-by a virtual key's failover policy.
+~> **Note:** Deleting a provider connection removes it from any virtual key
+failover policies that reference it.
 
-~> **Note:** The API never returns the provider's `api_key`, so its value cannot
-be reconciled against the remote state. Terraform will only update it when the
-configured value changes.
+~> **Note:** The API never returns the connection's credentials (`api_key`, or the
+IAM fields such as `customer_role_arn` and `pool_id`), so their values cannot be
+reconciled against the remote state. Terraform will only update them when the
+configured values change.
 
 ## Example Usage
 
-Basic usage:
+Basic usage, authenticating with the provider's API key:
 
 {{ tffile "examples/resources/ai_runtime_control_provider_connection_basic_usage.tf" }}
+
+Amazon Bedrock, authenticating with an IAM role in your AWS account:
+
+{{ tffile "examples/resources/ai_runtime_control_provider_connection_aws_iam_usage.tf" }}
+
+Google Vertex AI, authenticating with workload identity federation:
+
+{{ tffile "examples/resources/ai_runtime_control_provider_connection_gcp_iam_usage.tf" }}
 
 ## Import
 
@@ -32,6 +41,6 @@ Fastly AI Runtime Control provider connections can be imported using their ID, e
 
 {{ codefile "sh" "examples/resources/components/ai_runtime_control_provider_connection_import_cmd.txt" }}
 
-Note that `api_key` cannot be imported, since the API does not return it.
+Note that credentials cannot be imported, since the API does not return them.
 
 {{ .SchemaMarkdown | trimspace }}

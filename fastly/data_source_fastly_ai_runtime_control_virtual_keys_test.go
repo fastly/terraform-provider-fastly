@@ -28,6 +28,9 @@ func TestAccFastlyDataSourceAIRuntimeControlVirtualKeys_Config(t *testing.T) {
 					resource.TestCheckResourceAttr("data.fastly_ai_runtime_control_virtual_keys.example", "virtual_keys.0.name", keyName),
 					resource.TestCheckResourceAttr("data.fastly_ai_runtime_control_virtual_keys.example", "virtual_keys.0.provider", "Anthropic"),
 					resource.TestCheckResourceAttr("data.fastly_ai_runtime_control_virtual_keys.example", "total", "1"),
+					resource.TestCheckResourceAttr("data.fastly_ai_runtime_control_virtual_keys.example", "virtual_keys.0.rpm_limit", "60"),
+					resource.TestCheckResourceAttr("data.fastly_ai_runtime_control_virtual_keys.example", "virtual_keys.0.tpm_limit", "0"),
+					resource.TestCheckResourceAttr("data.fastly_ai_runtime_control_virtual_keys.example", "virtual_keys.0.spend_limit_enabled", "false"),
 					func(s *terraform.State) error {
 						r := s.RootModule().Resources["data.fastly_ai_runtime_control_virtual_keys.example"]
 						if got := r.Primary.Attributes["virtual_keys.0.id"]; got == "" {
@@ -45,8 +48,8 @@ func testAccFastlyDataSourceAIRuntimeControlVirtualKeysConfig(keyName string) st
 	tf := `
 resource "fastly_ai_runtime_control_virtual_key" "example" {
   name          = "%s"
-  model         = "claude-sonnet-4-20250514"
   provider_name = "Anthropic"
+  rpm_limit     = 60
 }
 
 data "fastly_ai_runtime_control_virtual_keys" "example" {

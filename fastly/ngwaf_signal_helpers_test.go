@@ -50,31 +50,27 @@ func (f *fakeNGWAFSignalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-	if r.Method == http.MethodPost || r.Method == http.MethodPatch {
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			f.t.Errorf("decoding %s %s request: %s", r.Method, r.URL.Path, err)
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-	}
-
 	if collection == r.URL.Path {
 		if r.Method != http.MethodPost {
 			f.t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		var input signals.CreateInput
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			f.t.Errorf("decoding %s %s request: %s", r.Method, r.URL.Path, err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		f.nextID++
 		signal := signals.Signal{
 			SignalID:    fmt.Sprintf("signal-%d", f.nextID),
-			Name:        input.Name,
-			Description: input.Description,
+			Name:        *input.Name,
 			ReferenceID: fmt.Sprintf("corp.signal-%d", f.nextID),
 			Scope:       signalScope,
+		}
+		if input.Description != nil {
+			signal.Description = *input.Description
 		}
 		f.signals[collection+"/"+signal.SignalID] = signal
 		f.writeSignal(w, signal)
@@ -91,7 +87,13 @@ func (f *fakeNGWAFSignalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		f.writeSignal(w, signal)
 	case http.MethodPatch:
-		signal.Description = input.Description
+		var input signals.UpdateInput
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			f.t.Errorf("decoding %s %s request: %s", r.Method, r.URL.Path, err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		signal.Description = *input.Description
 		f.signals[r.URL.Path] = signal
 		f.writeSignal(w, signal)
 	case http.MethodDelete:

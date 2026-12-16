@@ -7,14 +7,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 
+	gofastly "github.com/fastly/go-fastly/v19/fastly"
 	"github.com/fastly/go-fastly/v19/fastly/ngwaf/v1/scope"
 	"github.com/fastly/go-fastly/v19/fastly/ngwaf/v1/signals"
 )
 
 func resourceFastlyNGWAFWorkspaceSignal() *schema.Resource {
 	r := resourceFastlyNGWAFSignalBase(scope.ScopeTypeWorkspace)
-
-	r.Importer = customNGWAFScopeImporter(scope.ScopeTypeWorkspace, "signal")
 
 	r.Schema["workspace_id"] = &schema.Schema{
 		Type:        schema.TypeString,
@@ -27,8 +26,6 @@ func resourceFastlyNGWAFWorkspaceSignal() *schema.Resource {
 
 func resourceFastlyNGWAFAccountSignal() *schema.Resource {
 	r := resourceFastlyNGWAFSignalBase(scope.ScopeTypeAccount)
-
-	r.Importer = customNGWAFScopeImporter(scope.ScopeTypeAccount, "signal")
 
 	r.Schema["applies_to"] = &schema.Schema{
 		Type:        schema.TypeList,
@@ -45,9 +42,7 @@ func resourceFastlyNGWAFAccountSignal() *schema.Resource {
 	return r
 }
 
-func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
-	conn := meta.(*APIClient).conn
-
+func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData, conn *gofastly.Client, scopeType scope.Type) diag.Diagnostics {
 	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
@@ -68,12 +63,10 @@ func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData
 
 	d.SetId(r.SignalID)
 
-	return resourceFastlyNGWAFSignalRead(ctx, d, meta, scopeType)
+	return resourceFastlyNGWAFSignalRead(ctx, d, conn, scopeType)
 }
 
-func resourceFastlyNGWAFSignalRead(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
-	conn := meta.(*APIClient).conn
-
+func resourceFastlyNGWAFSignalRead(ctx context.Context, d *schema.ResourceData, conn *gofastly.Client, scopeType scope.Type) diag.Diagnostics {
 	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
@@ -98,9 +91,7 @@ func resourceFastlyNGWAFSignalRead(ctx context.Context, d *schema.ResourceData, 
 	return nil
 }
 
-func resourceFastlyNGWAFSignalUpdate(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
-	conn := meta.(*APIClient).conn
-
+func resourceFastlyNGWAFSignalUpdate(ctx context.Context, d *schema.ResourceData, conn *gofastly.Client, scopeType scope.Type) diag.Diagnostics {
 	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
@@ -119,12 +110,10 @@ func resourceFastlyNGWAFSignalUpdate(ctx context.Context, d *schema.ResourceData
 		return diag.FromErr(err)
 	}
 
-	return resourceFastlyNGWAFSignalRead(ctx, d, meta, scopeType)
+	return resourceFastlyNGWAFSignalRead(ctx, d, conn, scopeType)
 }
 
-func resourceFastlyNGWAFSignalDelete(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
-	conn := meta.(*APIClient).conn
-
+func resourceFastlyNGWAFSignalDelete(ctx context.Context, d *schema.ResourceData, conn *gofastly.Client, scopeType scope.Type) diag.Diagnostics {
 	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)

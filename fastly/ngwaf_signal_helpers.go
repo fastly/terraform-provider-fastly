@@ -19,20 +19,18 @@ func resourceFastlyNGWAFSignalBase(scopeType scope.Type) *schema.Resource {
 	return &schema.Resource{
 		Description: "Manages a Fastly Next-Gen WAF signal.",
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return resourceFastlyNGWAFSignalCreate(ctx, d, meta, scopeType)
+			return resourceFastlyNGWAFSignalCreate(ctx, d, meta.(*APIClient).conn, scopeType)
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return resourceFastlyNGWAFSignalRead(ctx, d, meta, scopeType)
+			return resourceFastlyNGWAFSignalRead(ctx, d, meta.(*APIClient).conn, scopeType)
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return resourceFastlyNGWAFSignalUpdate(ctx, d, meta, scopeType)
+			return resourceFastlyNGWAFSignalUpdate(ctx, d, meta.(*APIClient).conn, scopeType)
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return resourceFastlyNGWAFSignalDelete(ctx, d, meta, scopeType)
+			return resourceFastlyNGWAFSignalDelete(ctx, d, meta.(*APIClient).conn, scopeType)
 		},
-		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
-		},
+		Importer: customNGWAFScopeImporter(scopeType, "signal"),
 		Schema: map[string]*schema.Schema{
 			"description": {
 				Type:         schema.TypeString,

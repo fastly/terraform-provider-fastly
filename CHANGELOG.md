@@ -7,6 +7,7 @@
 ### ENHANCEMENTS:
 
 ### Dependencies
+- build(deps): `golang.org/x/net` from 0.63.0 to 0.65.0 ([#1504](https://github.com/fastly/terraform-provider-fastly/pull/1504))
 
 ## 10.6.0 (December 16, 2026)
 

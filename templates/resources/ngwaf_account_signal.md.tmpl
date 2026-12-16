@@ -9,7 +9,9 @@ description: |-
 # fastly_ngwaf_account_signal
 
 Provides a Fastly Next-Gen WAF Account Signal.  
-Account-level signals apply across one or more workspaces and are useful for defining shared or global WAF logic.
+Account-level signals apply to all workspaces in the account. To apply a signal to only some workspaces, create a `fastly_ngwaf_workspace_signal` in each of them.
+
+The `applies_to` argument is deprecated and can be omitted. Existing configurations with `applies_to = ["*"]` remain supported, but emit a deprecation warning. Remove that assignment to use the computed value instead; this does not change the signal's scope. Other values are not supported.
 
 ## Example Usage
 

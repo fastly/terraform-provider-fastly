@@ -4,6 +4,8 @@
 
 ### BUG FIXES:
 
+- fix(ngwaf_account_signal): deprecate `applies_to` configuration and make it optional, while preserving compatibility with existing configurations. Omitting the argument uses the computed account-wide value. ([#1503](https://github.com/fastly/terraform-provider-fastly/pull/1503))
+
 ### ENHANCEMENTS:
 
 ### Dependencies

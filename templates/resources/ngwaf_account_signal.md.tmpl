@@ -11,7 +11,7 @@ description: |-
 Provides a Fastly Next-Gen WAF Account Signal.  
 Account-level signals apply to all workspaces in the account. To apply a signal to only some workspaces, create a `fastly_ngwaf_workspace_signal` in each of them.
 
-The `applies_to` argument is deprecated and can be omitted. Existing configurations with `applies_to = ["*"]` remain supported, but emit a deprecation warning. Remove that assignment to use the computed value instead; this does not change the signal's scope. Other values are not supported.
+The `applies_to` argument is deprecated and can be omitted. The provider continues to accept the argument for compatibility and emits a deprecation warning when it is configured. Specifying workspace IDs does not restrict the signal's scope. Remove the argument to use the computed account-wide value, `["*"]`.
 
 ## Example Usage
 

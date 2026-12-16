@@ -12,7 +12,7 @@ import (
 )
 
 func resourceFastlyNGWAFWorkspaceSignal() *schema.Resource {
-	r := resourceFastlyNGWAFSignalBase()
+	r := resourceFastlyNGWAFSignalBase(scope.ScopeTypeWorkspace)
 
 	r.Importer = customNGWAFScopeImporter(scope.ScopeTypeWorkspace, "signal")
 
@@ -26,15 +26,17 @@ func resourceFastlyNGWAFWorkspaceSignal() *schema.Resource {
 }
 
 func resourceFastlyNGWAFAccountSignal() *schema.Resource {
-	r := resourceFastlyNGWAFSignalBase()
+	r := resourceFastlyNGWAFSignalBase(scope.ScopeTypeAccount)
 
 	r.Importer = customNGWAFScopeImporter(scope.ScopeTypeAccount, "signal")
 
 	r.Schema["applies_to"] = &schema.Schema{
 		Type:        schema.TypeList,
-		Required:    true,
+		Optional:    true,
+		Computed:    true,
 		MinItems:    1,
-		Description: "The list of workspace IDs this signal applies to, or the wildcard `*` if it applies to all workspaces.",
+		Deprecated:  "Omit `applies_to`. Account signals always apply to all workspaces in the account. To apply a signal to only some workspaces, create a `fastly_ngwaf_workspace_signal` in each of them.",
+		Description: "The workspaces to which the signal applies. This value is always `[\"*\"]`, meaning all workspaces in the account.",
 		Elem: &schema.Schema{
 			Type: schema.TypeString,
 		},
@@ -43,10 +45,10 @@ func resourceFastlyNGWAFAccountSignal() *schema.Resource {
 	return r
 }
 
-func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
 	conn := meta.(*APIClient).conn
 
-	rsc, err := resolveScopeAndContext(ctx, d)
+	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -66,13 +68,13 @@ func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData
 
 	d.SetId(r.SignalID)
 
-	return resourceFastlyNGWAFSignalRead(ctx, d, meta)
+	return resourceFastlyNGWAFSignalRead(ctx, d, meta, scopeType)
 }
 
-func resourceFastlyNGWAFSignalRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceFastlyNGWAFSignalRead(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
 	conn := meta.(*APIClient).conn
 
-	rsc, err := resolveScopeAndContext(ctx, d)
+	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -96,10 +98,10 @@ func resourceFastlyNGWAFSignalRead(ctx context.Context, d *schema.ResourceData, 
 	return nil
 }
 
-func resourceFastlyNGWAFSignalUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceFastlyNGWAFSignalUpdate(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
 	conn := meta.(*APIClient).conn
 
-	rsc, err := resolveScopeAndContext(ctx, d)
+	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -117,13 +119,13 @@ func resourceFastlyNGWAFSignalUpdate(ctx context.Context, d *schema.ResourceData
 		return diag.FromErr(err)
 	}
 
-	return resourceFastlyNGWAFSignalRead(ctx, d, meta)
+	return resourceFastlyNGWAFSignalRead(ctx, d, meta, scopeType)
 }
 
-func resourceFastlyNGWAFSignalDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func resourceFastlyNGWAFSignalDelete(ctx context.Context, d *schema.ResourceData, meta any, scopeType scope.Type) diag.Diagnostics {
 	conn := meta.(*APIClient).conn
 
-	rsc, err := resolveScopeAndContext(ctx, d)
+	rsc, err := resolveNGWAFSignalScope(ctx, d, scopeType)
 	if err != nil {
 		return diag.FromErr(err)
 	}

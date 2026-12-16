@@ -1,8 +1,10 @@
 package fastly
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 
@@ -10,13 +12,24 @@ import (
 	"github.com/fastly/go-fastly/v19/fastly/ngwaf/v1/signals"
 )
 
-func resourceFastlyNGWAFSignalBase() *schema.Resource {
+// resourceFastlyNGWAFSignalBase returns the schema and operations shared by
+// signal resources. scopeType selects the API scope of every operation, so
+// it never has to be inferred from configuration or state.
+func resourceFastlyNGWAFSignalBase(scopeType scope.Type) *schema.Resource {
 	return &schema.Resource{
-		Description:   "Manages a Fastly Next-Gen WAF signal.",
-		CreateContext: resourceFastlyNGWAFSignalCreate,
-		ReadContext:   resourceFastlyNGWAFSignalRead,
-		UpdateContext: resourceFastlyNGWAFSignalUpdate,
-		DeleteContext: resourceFastlyNGWAFSignalDelete,
+		Description: "Manages a Fastly Next-Gen WAF signal.",
+		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			return resourceFastlyNGWAFSignalCreate(ctx, d, meta, scopeType)
+		},
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			return resourceFastlyNGWAFSignalRead(ctx, d, meta, scopeType)
+		},
+		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			return resourceFastlyNGWAFSignalUpdate(ctx, d, meta, scopeType)
+		},
+		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			return resourceFastlyNGWAFSignalDelete(ctx, d, meta, scopeType)
+		},
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
@@ -41,6 +54,21 @@ func resourceFastlyNGWAFSignalBase() *schema.Resource {
 			},
 		},
 	}
+}
+
+// resolveNGWAFSignalScope returns the API scope for a signal resource of the
+// given scope type. Account signals always apply to all workspaces in the
+// account, so their scope never depends on the deprecated applies_to
+// attribute, which is unknown during the first apply when it is omitted.
+func resolveNGWAFSignalScope(ctx context.Context, d *schema.ResourceData, scopeType scope.Type) (*resolvedScope, error) {
+	if scopeType == scope.ScopeTypeAccount {
+		return &resolvedScope{
+			scope: &scope.Scope{Type: scope.ScopeTypeAccount, AppliesTo: []string{"*"}},
+			ctx:   ctx,
+		}, nil
+	}
+
+	return resolveScopeAndContext(ctx, d)
 }
 
 func flattenNGWAFSignalResponse(d *schema.ResourceData, signal *signals.Signal) error {

@@ -4,7 +4,7 @@
 
 ### BUG FIXES:
 
-- fix(ngwaf_account_signal): deprecate `applies_to`, which is now optional and warns on values other than `*`, which now matches prior API behavior ([#XXX](https://github.com/fastly/terraform-provider-fastly/pull/XXX))
+- fix(ngwaf_account_signal): deprecate `applies_to`, which is now optional and warns on values other than `*`, which now matches prior API behavior ([#1507](https://github.com/fastly/terraform-provider-fastly/pull/1507))
 
 ### ENHANCEMENTS:
 

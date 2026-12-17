@@ -9,7 +9,7 @@ description: |-
 # fastly_ngwaf_account_signal
 
 Provides a Fastly Next-Gen WAF Account Signal.  
-Account-level signals apply across one or more workspaces and are useful for defining shared or global WAF logic.
+Account-level signals apply to all workspaces in the account and are useful for defining shared or global WAF logic. To scope a signal to a single workspace, use `fastly_ngwaf_workspace_signal`.
 
 ## Example Usage
 

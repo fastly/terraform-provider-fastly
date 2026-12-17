@@ -2,8 +2,10 @@ package fastly
 
 import (
 	"context"
+	"fmt"
 	"log"
 
+	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 
@@ -30,20 +32,57 @@ func resourceFastlyNGWAFAccountSignal() *schema.Resource {
 
 	r.Importer = customNGWAFScopeImporter(scope.ScopeTypeAccount, "signal")
 
+	// Account signals always apply to all workspaces; the API ignores any scope sent on create.
 	r.Schema["applies_to"] = &schema.Schema{
 		Type:        schema.TypeList,
-		Required:    true,
+		Optional:    true,
+		Computed:    true,
 		MinItems:    1,
-		Description: "The list of workspace IDs this signal applies to, or the wildcard `*` if it applies to all workspaces.",
+		Deprecated:  "The `applies_to` attribute is deprecated and will be removed in a future major release. Account signals always apply to all workspaces; remove this attribute from your configuration.",
+		Description: "Always `[\"*\"]`; account signals apply to all workspaces. Setting this attribute is deprecated, and values other than `*` are ignored.",
+		// The API always stores ["*"], so configured values can never converge.
+		// This field is now marked as suppressed as the previous description
+		// incorrectly noted that this attribute could intake workspace IDs.
+		DiffSuppressFunc: suppressAccountSignalAppliesToDiff,
 		Elem: &schema.Schema{
-			Type: schema.TypeString,
+			Type:             schema.TypeString,
+			ValidateDiagFunc: warnAccountSignalAppliesToNotWildcard,
 		},
 	}
 
 	return r
 }
 
+func suppressAccountSignalAppliesToDiff(_, _, _ string, d *schema.ResourceData) bool {
+	old, _ := d.GetChange("applies_to")
+	l, ok := old.([]any)
+	return ok && len(l) == 1 && l[0] == "*"
+}
+
+// warnAccountSignalAppliesToNotWildcard warns instead of erroring so existing
+// configs keep applying until applies_to is removed in a major release.
+func warnAccountSignalAppliesToNotWildcard(v any, path cty.Path) diag.Diagnostics {
+	if s, ok := v.(string); ok && s == "*" {
+		return nil
+	}
+	return diag.Diagnostics{{
+		Severity:      diag.Warning,
+		Summary:       "Ignored applies_to value",
+		Detail:        fmt.Sprintf("Account signals always apply to all workspaces; the value %q is ignored by the API. Remove applies_to, or use fastly_ngwaf_workspace_signal to scope a signal to a single workspace.", v),
+		AttributePath: path,
+	}}
+}
+
 func resourceFastlyNGWAFSignalCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+	// Default applies_to so the scope helpers resolve account scope.
+	if _, hasWorkspaceID := d.GetOk("workspace_id"); !hasWorkspaceID {
+		if _, hasAppliesTo := d.GetOk("applies_to"); !hasAppliesTo {
+			if err := d.Set("applies_to", []string{"*"}); err != nil {
+				return diag.FromErr(fmt.Errorf("failed to set applies_to during create: %w", err))
+			}
+		}
+	}
+
 	conn := meta.(*APIClient).conn
 
 	rsc, err := resolveScopeAndContext(ctx, d)

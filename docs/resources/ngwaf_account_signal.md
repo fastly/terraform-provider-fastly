@@ -9,7 +9,7 @@ description: |-
 # fastly_ngwaf_account_signal
 
 Provides a Fastly Next-Gen WAF Account Signal.  
-Account-level signals apply across one or more workspaces and are useful for defining shared or global WAF logic.
+Account-level signals apply to all workspaces in the account and are useful for defining shared or global WAF logic. To scope a signal to a single workspace, use `fastly_ngwaf_workspace_signal`.
 
 ## Example Usage
 
@@ -17,9 +17,8 @@ Basic usage:
 
 ```terraform
 resource "fastly_ngwaf_account_signal" "example" {
-  applies_to       = ["*"]
-  description      = "example"
-  name             = "Test Name"
+  description = "example"
+  name        = "Test Name"
 }
 ```
 
@@ -36,11 +35,11 @@ $ terraform import fastly_ngwaf_account_signal.demo <signalID>
 
 ### Required
 
-- `applies_to` (List of String) The list of workspace IDs this signal applies to, or the wildcard `*` if it applies to all workspaces.
 - `name` (String) The name of the signal. Special characters and periods are not accepted.
 
 ### Optional
 
+- `applies_to` (List of String, Deprecated) Always `["*"]`; account signals apply to all workspaces. Setting this attribute is deprecated, and values other than `*` are ignored.
 - `description` (String) The description of the signal.
 
 ### Read-Only
